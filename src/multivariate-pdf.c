@@ -54,6 +54,7 @@ typedef struct
     double *y;         // size C-1
     double *z;         // size C-1
     double *ec;        // size C-1
+    double *ll_sd;     // size C-1, scales for the unconditional likelihood
     double *diag_Sinv; // size G*(C-1)
 } Arena;
 
@@ -76,6 +77,7 @@ static Arena Arena_init(int G, int C)
     A.y = (double *)Calloc(C - 1, double);
     A.z = (double *)Calloc(C - 1, double);
     A.ec = (double *)Calloc(C - 1, double);
+    A.ll_sd = (double *)Calloc(C - 1, double);
     A.diag_Sinv = (double *)Calloc((size_t)G * (size_t)(C - 1), double); // opcional
     return A;
 }
@@ -111,6 +113,8 @@ static void Arena_free(Arena *A, int G)
         Free(A->z);
     if (A->ec)
         Free(A->ec);
+    if (A->ll_sd)
+        Free(A->ll_sd);
     if (A->diag_Sinv)
         Free(A->diag_Sinv);
     memset(A, 0, sizeof(*A));
@@ -228,6 +232,121 @@ static double logMultivariateNormalDensity(const Matrix *sigma, const double *di
     return -0.5 * ((double)rank * log(2.0 * M_PI) + log_pseudodeterminant + mahalanobis);
 }
 
+/* The omitted category is arbitrary because the observed counts have a fixed total.
+ * Omitting a category with substantial expected mass avoids the nearly singular
+ * covariance obtained when the conventional last category has tiny probability.
+ * Scaling each coordinate to unit variance also preserves small, positive
+ * eigenvalues that would be lost beside large vote counts in an unscaled matrix.
+ */
+static double logMultivariateNormalDensityForBallot(const EMContext *ctx, int b, const Matrix *probabilities, Arena *A)
+{
+    const int C = (int)ctx->C;
+    const int G = (int)ctx->G;
+    const int n = C - 1;
+    double total_x = 0.0;
+    double total_w = 0.0;
+    for (int c = 0; c < C; ++c)
+        total_x += MATRIX_AT(ctx->X, c, b);
+    for (int g = 0; g < G; ++g)
+        total_w += MATRIX_AT(ctx->W, b, g);
+    const double scale = total_w > 0.0 ? total_x / total_w : 1.0;
+
+    int omitted = C - 1;
+    double largest_mean = -INFINITY;
+    for (int c = 0; c < C; ++c)
+    {
+        double mean = 0.0;
+        for (int g = 0; g < G; ++g)
+            mean += scale * MATRIX_AT(ctx->W, b, g) * MATRIX_AT_PTR(probabilities, g, c);
+        if (mean > largest_mean)
+        {
+            largest_mean = mean;
+            omitted = c;
+        }
+    }
+
+    Matrix covariance = createMatrix(n, n);
+    int categories[n];
+    for (int i = 0, c = 0; c < C; ++c)
+        if (c != omitted)
+            categories[i++] = c;
+
+    bool degenerate = false;
+    for (int i = 0; i < n; ++i)
+    {
+        const int c = categories[i];
+        double mean = 0.0;
+        double variance = 0.0;
+        for (int g = 0; g < G; ++g)
+        {
+            const double w = scale * MATRIX_AT(ctx->W, b, g);
+            const double p = MATRIX_AT_PTR(probabilities, g, c);
+            mean += w * p;
+            variance += w * p * (1.0 - p);
+        }
+        A->diff[i] = MATRIX_AT(ctx->X, c, b) - mean;
+        A->ll_sd[i] = variance > 0.0 ? sqrt(variance) : 0.0;
+        MATRIX_AT(covariance, i, i) = variance;
+        if (!(variance > 0.0) || !isfinite(variance))
+            degenerate = true;
+
+        for (int j = 0; j < i; ++j)
+        {
+            const int d = categories[j];
+            double value = 0.0;
+            for (int g = 0; g < G; ++g)
+                value -= scale * MATRIX_AT(ctx->W, b, g) * MATRIX_AT_PTR(probabilities, g, c) *
+                         MATRIX_AT_PTR(probabilities, g, d);
+            MATRIX_AT(covariance, i, j) = value;
+            MATRIX_AT(covariance, j, i) = value;
+        }
+    }
+
+    if (!degenerate)
+    {
+        Matrix correlation = createMatrix(n, n);
+        for (int i = 0; i < n; ++i)
+        {
+            MATRIX_AT(correlation, i, i) = 1.0;
+            for (int j = 0; j < i; ++j)
+            {
+                const double value = MATRIX_AT(covariance, i, j) / (A->ll_sd[i] * A->ll_sd[j]);
+                MATRIX_AT(correlation, i, j) = value;
+                MATRIX_AT(correlation, j, i) = value;
+            }
+        }
+
+        char lower = 'L';
+        int info = 0;
+        F77_CALL(dpotrf)(&lower, &n, correlation.data, &n, &info FCONE);
+        if (info < 0)
+        {
+            freeMatrix(&correlation);
+            freeMatrix(&covariance);
+            error("Multivariate PDF: invalid argument %d in the scaled Cholesky factorization.", -info);
+        }
+        if (info == 0)
+        {
+            double log_determinant = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                log_determinant += 2.0 * log(A->ll_sd[i]) + 2.0 * log(MATRIX_AT(correlation, i, i));
+                A->diff[i] /= A->ll_sd[i];
+            }
+            const double mahalanobis = getMahanalobisDist2(&correlation, A->diff, A->y, A->z, A->ec, NULL, n,
+                                                            /*need_z*/ false, /*need_diag*/ false);
+            freeMatrix(&correlation);
+            freeMatrix(&covariance);
+            return -0.5 * ((double)n * log(2.0 * M_PI) + log_determinant + mahalanobis);
+        }
+        freeMatrix(&correlation);
+    }
+
+    const double result = logMultivariateNormalDensity(&covariance, A->diff, A, n);
+    freeMatrix(&covariance);
+    return result;
+}
+
 /**
  * @brief Computes the `q` values for a given ballot box.
  *
@@ -259,16 +378,7 @@ void computeQforABallot(EMContext *ctx, int b, const Matrix *probabilities, cons
 
     // ---- Unconditional MVN log-likelihood ---- //
     if (params.computeLL)
-    {
-        Matrix likelihoodSigma = createMatrix(n, n);
-        getParams(ctx, b, probabilitiesReduced, A->muG, &likelihoodSigma);
-
-        for (int i = 0; i < n; ++i)
-            A->diff[i] = A->feature[i] - A->muG[i];
-
-        *ll += logMultivariateNormalDensity(&likelihoodSigma, A->diff, A, n);
-        freeMatrix(&likelihoodSigma);
-    }
+        *ll += logMultivariateNormalDensityForBallot(ctx, b, probabilities, A);
 
     // ---- Sigma preparation depending on C ---- //
     if (C == 2)

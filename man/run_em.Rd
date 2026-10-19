@@ -150,7 +150,8 @@ given the observed outcome at the particular ballot-box.
 \item{expected_outcome}{
 A \verb{(g x c x b)} 3d-array with the expected votes cast for each ballot-box.
 }
-\item{logLik}{The log-likelihood value from the last iteration.}
+\item{logLik}{The reported log-likelihood. For a non-parametric, non-symmetric fit,
+it is evaluated at the returned probability matrix.}
 \item{iterations}{The total number of iterations performed by the EM algorithm.}
 \item{time}{The total execution time of the algorithm in seconds.}
 \item{status}{
@@ -159,6 +160,7 @@ The final status ID of the algorithm upon completion:
 \item \code{0}: Converged
 \item \code{1}: Maximum time reached.
 \item \code{2}: Maximum iterations reached.
+\item \code{3}: Non-finite log-likelihood; the algorithm did not converge.
 }
 }
 \item{message}{The finishing status displayed as a message, matching the status ID value.}

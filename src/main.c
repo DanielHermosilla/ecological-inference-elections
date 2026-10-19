@@ -761,16 +761,21 @@ EMContext *EMAlgoritm(Matrix *X, Matrix *W, const char *p_method, const char *q_
     }
 
     Matrix oldProbabilities = createMatrix(ctx->G, ctx->C);
+    bool final_m_step = false;
     // ---...--- //
     // ---- Execute the EM-iterations ---- //
     for (int i = 0; i < maxIter; i++)
     {
         // ---- Timer for the current iteration
         clock_gettime(CLOCK_MONOTONIC, &iter_start);
-        *iterTotal = i;
         // config.params.iters = i; // Update the iteration number in the parameters
         ctx->iteration = i;
         config.computeQ(ctx, config.params, &newLL);
+        if (inputParams->computeLL && !isfinite(newLL))
+        {
+            *finishing_reason = 3;
+            goto results;
+        }
         // ---- Project Q if needed ---- //
         if (inputParams->prob_cond_every)
         {
@@ -790,6 +795,7 @@ EMContext *EMAlgoritm(Matrix *X, Matrix *W, const char *p_method, const char *q_
                sizeof(double) * oldProbabilities.rows * oldProbabilities.cols);
         *logLLarr = newLL;
         getP(ctx); // M-Step
+        *iterTotal = i + 1;
 
         if (verbose)
         {
@@ -852,29 +858,53 @@ EMContext *EMAlgoritm(Matrix *X, Matrix *W, const char *p_method, const char *q_
     *finishing_reason = 2;
     // ---...--- //
 results:
-    config.computeQ(ctx, config.params, &newLL);           // Compute Q here using the selected method.
-    if (strcmp(inputParams->prob_cond, "project_lp") == 0) // Si, prob_cond == project_lp
+    if (*finishing_reason != 3)
     {
-        projectQ(ctx, *inputParams);
-        getP(ctx); // M-Step
+        config.computeQ(ctx, config.params, &newLL);
+        if (inputParams->computeLL && !isfinite(newLL))
+            *finishing_reason = 3;
     }
-    else if (strcmp(inputParams->prob_cond, "kl") == 0)
+    if (*finishing_reason != 3)
     {
-        for (int b = 0; b < TOTAL_BALLOTS; b++)
-            if (KL_project_ctx(ctx, b) != 0)
+        if (strcmp(inputParams->prob_cond, "project_lp") == 0)
+        {
+            projectQ(ctx, *inputParams);
+            final_m_step = true;
+        }
+        else if (strcmp(inputParams->prob_cond, "kl") == 0)
+        {
+            for (int b = 0; b < TOTAL_BALLOTS; b++)
+                if (KL_project_ctx(ctx, b) != 0)
+                    LPW_ctx(ctx, b);
+            final_m_step = true;
+        }
+        else if (strcmp(inputParams->prob_cond, "lp") == 0)
+        {
+            for (int b = 0; b < TOTAL_BALLOTS; b++)
                 LPW_ctx(ctx, b);
-        getP(ctx); // M-Step
-    }
-    else if (strcmp(inputParams->prob_cond, "lp") == 0)
-    {
-        for (int b = 0; b < TOTAL_BALLOTS; b++)
-            LPW_ctx(ctx, b);
-        getP(ctx); // M-Step
+            final_m_step = true;
+        }
+        if (final_m_step)
+            getP(ctx);
     }
     getPredictedVotes(ctx); // Compute the predicted votes for each ballot box
 
+    if (final_m_step && inputParams->computeLL)
+    {
+        // Re-evaluate the returned P without replacing the projected Q in the result.
+        const size_t q_size = (size_t)ctx->B * (size_t)ctx->G * (size_t)ctx->C;
+        double *saved_q = (double *)Calloc(q_size, double);
+        memcpy(saved_q, ctx->q, q_size * sizeof(double));
+        newLL = config.computeLogLik(ctx, config.params);
+        memcpy(ctx->q, saved_q, q_size * sizeof(double));
+        Free(saved_q);
+        if (!isfinite(newLL))
+            *finishing_reason = 3;
+    }
+
     *logLLarr = newLL;
     *time = elapsed_total;
+    freeMatrix(&oldProbabilities);
     return ctx;
 }
 

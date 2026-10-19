@@ -102,3 +102,31 @@ test_that("mvn_pdf likelihood respects degenerate Gaussian support", {
         -Inf
     )
 })
+
+test_that("mvn_pdf keeps tiny positive outcome probabilities distinct from zero", {
+    X <- matrix(c(60, 30, 10), nrow = 1)
+    W <- matrix(c(55, 45), nrow = 1)
+    probabilities <- rbind(
+        c(0.6, 0.4, 1e-30),
+        c(0.5, 0.5, 1e-30)
+    )
+
+    # Omit the first candidate to obtain a well-scaled independent reference.
+    p_star <- probabilities[, 2:3, drop = FALSE]
+    mu <- colSums(sweep(p_star, 1L, W[1, ], `*`))
+    sigma <- matrix(0, 2, 2)
+    for (g in seq_len(ncol(W))) {
+        sigma <- sigma + W[1, g] * (
+            diag(p_star[g, ], nrow = 2) - tcrossprod(p_star[g, ])
+        )
+    }
+    factor <- chol(sigma)
+    residual <- backsolve(factor, X[1, 2:3] - mu, transpose = TRUE)
+    reference <- -0.5 * (
+        2 * log(2 * pi) + 2 * sum(log(diag(factor))) + sum(residual^2)
+    )
+
+    actual <- evaluate_mvn_pdf_loglik(X, W, probabilities)
+    expect_true(is.finite(actual))
+    expect_equal(actual / reference, 1, tolerance = 1e-10)
+})

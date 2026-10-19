@@ -337,7 +337,8 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #' 	 \item{expected_outcome}{
 #'     A `(g x c x b)` 3d-array with the expected votes cast for each ballot-box.
 #'   }
-#'   \item{logLik}{The log-likelihood value from the last iteration.}
+#'   \item{logLik}{The reported log-likelihood. For a non-parametric, non-symmetric fit,
+#'     it is evaluated at the returned probability matrix.}
 #'   \item{iterations}{The total number of iterations performed by the EM algorithm.}
 #'   \item{time}{The total execution time of the algorithm in seconds.}
 #'   \item{status}{
@@ -346,6 +347,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #'       \item \code{0}: Converged
 #'       \item \code{1}: Maximum time reached.
 #'       \item \code{2}: Maximum iterations reached.
+#'       \item \code{3}: Non-finite log-likelihood; the algorithm did not converge.
 #'     }
 #'   }
 #'   \item{message}{The finishing status displayed as a message, matching the status ID value.}
@@ -640,6 +642,19 @@ bootstrap <- function(object = NULL,
             "bootstrap: Symmetric bootstrap currently supports only ",
             "symmetric_weight_method = \"joint\"."
         )
+    }
+
+    if (isTRUE(symmetric) && identical(symmetric_weight_method, "joint")) {
+        if (!("adjust_prob_cond_method" %in% names(all_params))) {
+            all_params$adjust_prob_cond_method <- "lp"
+        } else if (identical(all_params$adjust_prob_cond_method, "project_lp")) {
+            warning(
+                "'project_lp' is not supported in 'joint_em'. Running the default with 'lp'.",
+                call. = FALSE,
+                immediate. = TRUE
+            )
+            all_params$adjust_prob_cond_method <- "lp"
+        }
     }
 
     if (is_parametric) {

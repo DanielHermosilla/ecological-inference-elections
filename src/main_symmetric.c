@@ -293,11 +293,11 @@ void runSymmetricEMWeight(EMContext *ctx_forward, const char *p_method, const ch
     double newLL_reverse = 0.0;
     bool converged = false;
     bool timeout_reached = false;
+    bool numerical_failure = false;
 
     for (int i = 0; i < maxIter; ++i)
     {
         clock_gettime(CLOCK_MONOTONIC, &iter_start);
-        *iterTotal = i;
         ctx_forward->iteration = i;
         ctx_reverse->iteration = i;
 
@@ -313,6 +313,13 @@ void runSymmetricEMWeight(EMContext *ctx_forward, const char *p_method, const ch
         setGlobalsFromCtx(ctx_reverse);
         config_reverse.computeQ(ctx_reverse, config_reverse.params, &newLL_reverse);
 
+        if (inputParams->computeLL && (!isfinite(newLL_forward) || !isfinite(newLL_reverse)))
+        {
+            numerical_failure = true;
+            *finishing_reason = 3;
+            break;
+        }
+
         if (run_prob_cond_each_iter && (is_lp || is_kl || is_project_lp))
             applyJointProbabilityCondition(ctx_forward, ctx_reverse, is_kl || is_project_lp);
 
@@ -327,6 +334,7 @@ void runSymmetricEMWeight(EMContext *ctx_forward, const char *p_method, const ch
         getP(ctx_forward);
         setGlobalsFromCtx(ctx_reverse);
         getP(ctx_reverse);
+        *iterTotal = i + 1;
 
         *logLLarr = 0.5 * (newLL_forward + newLL_reverse);
 
@@ -381,36 +389,61 @@ void runSymmetricEMWeight(EMContext *ctx_forward, const char *p_method, const ch
         oldLL_reverse = newLL_reverse;
     }
 
-    if (!converged && !timeout_reached)
+    if (!converged && !timeout_reached && !numerical_failure)
     {
         if (verbose)
             Rprintf("Maximum number of iterations reached without convergence.\n");
         *finishing_reason = 2;
     }
 
-    setGlobalsFromCtx(ctx_forward);
-    config_forward.computeQ(ctx_forward, config_forward.params, &newLL_forward);
+    if (!numerical_failure)
+    {
+        setGlobalsFromCtx(ctx_forward);
+        config_forward.computeQ(ctx_forward, config_forward.params, &newLL_forward);
 
-    setGlobalsFromCtx(ctx_reverse);
-    config_reverse.computeQ(ctx_reverse, config_reverse.params, &newLL_reverse);
+        setGlobalsFromCtx(ctx_reverse);
+        config_reverse.computeQ(ctx_reverse, config_reverse.params, &newLL_reverse);
 
-    const bool run_final_adjustment = shouldRunFinalMStep(*inputParams);
-    const bool final_kl = run_final_adjustment && strcmp(inputParams->prob_cond, "kl") == 0;
-    const bool final_project_lp = run_final_adjustment && strcmp(inputParams->prob_cond, "project_lp") == 0;
-    const bool final_lp = run_final_adjustment && strcmp(inputParams->prob_cond, "lp") == 0;
+        if (inputParams->computeLL && (!isfinite(newLL_forward) || !isfinite(newLL_reverse)))
+        {
+            numerical_failure = true;
+            *finishing_reason = 3;
+        }
+    }
 
-    if (final_kl || final_project_lp)
-        applyJointProbabilityCondition(ctx_forward, ctx_reverse, true);
+    if (!numerical_failure)
+    {
+        const bool run_final_adjustment = shouldRunFinalMStep(*inputParams);
+        const bool final_kl = run_final_adjustment && strcmp(inputParams->prob_cond, "kl") == 0;
+        const bool final_project_lp = run_final_adjustment && strcmp(inputParams->prob_cond, "project_lp") == 0;
+        const bool final_lp = run_final_adjustment && strcmp(inputParams->prob_cond, "lp") == 0;
 
-    averageEstimatedVotesAndUpdateQ(ctx_forward, ctx_reverse);
+        if (final_kl || final_project_lp)
+            applyJointProbabilityCondition(ctx_forward, ctx_reverse, true);
 
-    if (final_lp)
-        applyJointProbabilityCondition(ctx_forward, ctx_reverse, false);
+        averageEstimatedVotesAndUpdateQ(ctx_forward, ctx_reverse);
 
-    setGlobalsFromCtx(ctx_forward);
-    getP(ctx_forward);
-    setGlobalsFromCtx(ctx_reverse);
-    getP(ctx_reverse);
+        if (final_lp)
+            applyJointProbabilityCondition(ctx_forward, ctx_reverse, false);
+
+        setGlobalsFromCtx(ctx_forward);
+        getP(ctx_forward);
+        setGlobalsFromCtx(ctx_reverse);
+        getP(ctx_reverse);
+
+        if (inputParams->computeLL)
+        {
+            // The joint final M-step changes both probability matrices.
+            setGlobalsFromCtx(ctx_forward);
+            newLL_forward = computeLogLikForProbability(&ctx_forward->X, &ctx_forward->W,
+                                                        &ctx_forward->probabilities, q_method, &config_forward.params);
+            setGlobalsFromCtx(ctx_reverse);
+            newLL_reverse = computeLogLikForProbability(&ctx_reverse->X, &ctx_reverse->W,
+                                                        &ctx_reverse->probabilities, q_method, &config_reverse.params);
+            if (!isfinite(newLL_forward) || !isfinite(newLL_reverse))
+                *finishing_reason = 3;
+        }
+    }
 
     setGlobalsFromCtx(ctx_forward);
     getPredictedVotes(ctx_forward);

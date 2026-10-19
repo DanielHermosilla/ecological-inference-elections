@@ -157,8 +157,9 @@ Rcpp::List EMAlgorithmFull(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMa
     }
 
     // ---- Create human-readable stopping reason ---- //
-    const char *stop_reasons[] = {"Converged", "Maximum time reached", "Maximum iterations reached"};
-    const char *stopping_reason = (finish >= 0 && finish < 3) ? stop_reasons[finish] : "Unknown";
+    const char *stop_reasons[] = {"Converged", "Maximum time reached", "Maximum iterations reached",
+                                  "Non-finite log-likelihood"};
+    const char *stopping_reason = (finish >= 0 && finish < 4) ? stop_reasons[finish] : "Unknown";
 
     Rcpp::NumericMatrix RfinalProbability(Pnew->rows, Pnew->cols, Pnew->data);
 
