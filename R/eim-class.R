@@ -681,6 +681,7 @@ bootstrap <- function(object = NULL,
                 )
             } else if (method == "exact") {
                 object$W <- .dhondt_correction(object$W, object$X)
+                if (!is.null(object$W_agg)) object$W_agg <- .dhondt_correction(object$W_agg, object$X)
                 message("Applying a D'Hondt correction for correcting mismatches in W")
             }
         }
@@ -789,23 +790,19 @@ bootstrap <- function(object = NULL,
     }
 
     # Note: Mismatch restricted methods are checked inside .validate_compute
-    if (!allow_mismatch) {
-        mismatch_rows <- which(rowSums(object$X) != rowSums(object$W))
-
-        if (length(mismatch_rows) > 0) {
+    mismatch_rows <- which(rowSums(object$X) != rowSums(object$W))
+    if (length(mismatch_rows) > 0) {
+        if (!allow_mismatch) {
             stop(
                 "bootstrap: Row-wise mismatch in vote totals detected.\n",
                 "Rows with mismatches: ", paste(mismatch_rows, collapse = ", "), "\n",
                 "To allow mismatches, set `allow_mismatch = TRUE`."
             )
+        } else if (method == "exact") {
+            object$W <- .dhondt_correction(object$W, object$X)
+            if (!is.null(object$W_agg)) object$W_agg <- .dhondt_correction(object$W_agg, object$X)
+            message("Applying a D'Hondt correction for correcting mismatches in W")
         }
-    } else {
-        if (method == "exact") {
-            W <- .dhondt_correction(object$W, object$X)
-        }
-        message("Applying a D'Hondt correction for correcting mismatches in W")
-
-        # stop("run_em: Exact method isn't supported with mismatch")
     }
     # Set seed for reproducibility
     if (!is.null(seed)) set.seed(seed)
@@ -1146,23 +1143,19 @@ get_agg_proxy <- function(object = NULL,
 
     method <- if (!is.null(all_params$method)) all_params$method else "mult"
     # Note: Mismatch restricted methods are checked inside .validate_compute
-    if (!allow_mismatch) {
-        mismatch_rows <- which(rowSums(object$X) != rowSums(object$W))
-
-        if (length(mismatch_rows) > 0) {
+    mismatch_rows <- which(rowSums(object$X) != rowSums(object$W))
+    if (length(mismatch_rows) > 0) {
+        if (!allow_mismatch) {
             stop(
                 "get_agg_proxy: Row-wise mismatch in vote totals detected.\n",
                 "Rows with mismatches: ", paste(mismatch_rows, collapse = ", "), "\n",
                 "To allow mismatches, set `allow_mismatch = TRUE`."
             )
+        } else if (method == "exact") {
+            object$W <- .dhondt_correction(object$W, object$X)
+            if (!is.null(object$W_agg)) object$W_agg <- .dhondt_correction(object$W_agg, object$X)
+            message("Applying a D'Hondt correction for correcting mismatches in W")
         }
-    } else {
-        if (method == "exact") {
-            W <- .dhondt_correction(object$W, object$X)
-        }
-        message("Applying a D'Hondt correction for correcting mismatches in W")
-
-        # stop("run_em: Exact method isn't supported with mismatch")
     }
 
     # Extract parameters with defaults if missing
@@ -1366,23 +1359,19 @@ get_agg_opt <- function(object = NULL,
     }
 
     method <- if (!is.null(all_params$method)) all_params$method else "mult"
-    if (!allow_mismatch) {
-        mismatch_rows <- which(rowSums(object$X) != rowSums(object$W))
-
-        if (length(mismatch_rows) > 0) {
+    mismatch_rows <- which(rowSums(object$X) != rowSums(object$W))
+    if (length(mismatch_rows) > 0) {
+        if (!allow_mismatch) {
             stop(
                 "get_agg_opt: Row-wise mismatch in vote totals detected.\n",
                 "Rows with mismatches: ", paste(mismatch_rows, collapse = ", "), "\n",
                 "To allow mismatches, set `allow_mismatch = TRUE`."
             )
+        } else if (method == "exact") {
+            object$W <- .dhondt_correction(object$W, object$X)
+            if (!is.null(object$W_agg)) object$W_agg <- .dhondt_correction(object$W_agg, object$X)
+            message("Applying a D'Hondt correction for correcting mismatches in W")
         }
-    } else {
-        if (method == "exact") {
-            W <- .dhondt_correction(object$W, object$X)
-        }
-        message("Applying a D'Hondt correction for correcting mismatches in W")
-
-        # stop("run_em: Exact method isn't supported with mismatch")
     }
 
     initial_prob <- if (!is.null(all_params$initial_prob)) all_params$initial_prob else "group_proportional"
