@@ -31,6 +31,7 @@ run_em(
   adjust_prob_cond_method = "project_lp",
   adjust_prob_cond_every = FALSE,
   maxnewton = 1,
+  parametric_convergence = "global_probability",
   beta_init = NULL,
   alpha_init = NULL,
   scale_factor = 1,
@@ -85,7 +86,7 @@ The default value is \code{1000}.}
 algorithm. This is checked at every iteration of the EM algorithm. The default value is \code{3600}, which corresponds to an hour.}
 
 \item{param_threshold}{An optional numeric value indicating the Frobenius-norm threshold for
-the difference between consecutive probability matrices required to stop iterating. The default value is \code{0.001}. Note that the algorithm will stop if either \code{ll_threshold} \strong{or} \code{param_threshold} is accomplished.}
+the difference between consecutive probability matrices required to stop iterating. The default value is \code{0.001}. Note that the algorithm will stop if either \code{ll_threshold} \strong{or} \code{param_threshold} is accomplished. With \code{V}, the matrices that are compared depend on \code{parametric_convergence}.}
 
 \item{ll_threshold}{An optional numeric value indicating the minimum difference between consecutive log-likelihood values to stop iterating. The default value is \code{inf}, essentially deactivating
 the threshold. Note that the algorithm will stop if either \code{ll_threshold} \strong{or} \code{param_threshold} is accomplished.}
@@ -124,6 +125,13 @@ samples for the \code{mvn_cdf} method. The default value is \code{5000}. This ar
 
 \item{maxnewton}{Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided (i.e., \code{V = NULL}).}
 
+\item{parametric_convergence}{String with the stopping rule used when \code{V} is supplied. All three also stop at \code{ll_threshold}.
+\itemize{
+\item \code{"global_probability"} (default): \code{param_threshold} bounds the Frobenius norm of the change in the global \verb{(g x c)} matrix, the average of the ballot-box probabilities weighted by \code{W}. It is the rule of the non-parametric model.
+\item \code{"probability"}: the same norm over the probabilities of every ballot box.
+\item \code{"log_likelihood"}: ignores \code{param_threshold} and stops when the log-likelihood does not increase.
+}}
+
 \item{beta_init}{Optional \verb{g x (c-1)} matrix of initial group coefficients. Ignored if no covariates are provided (i.e., \code{V = NULL}).}
 
 \item{alpha_init}{Optional \verb{(c-1) x a} matrix of initial attribute coefficients used for initialization. Ignored if no covariates are provided (\code{V = NULL}).}
@@ -150,8 +158,8 @@ given the observed outcome at the particular ballot-box.
 \item{expected_outcome}{
 A \verb{(g x c x b)} 3d-array with the expected votes cast for each ballot-box.
 }
-\item{logLik}{The reported log-likelihood. For a non-parametric, non-symmetric fit,
-it is evaluated at the returned probability matrix.}
+\item{logLik}{The reported log-likelihood. For a non-symmetric fit, with or without \code{V},
+it is evaluated at the returned probabilities.}
 \item{iterations}{The total number of iterations performed by the EM algorithm.}
 \item{time}{The total execution time of the algorithm in seconds.}
 \item{status}{
@@ -242,7 +250,7 @@ run_em(
 
 }
 \references{
-\href{https://link.springer.com/article/10.1007/s11222-026-10946-1}{Ubilla Pavez, P., Hermosilla, D. and Thraves, C. (2026): \emph{"An accurate, fast, and scalable ecological inference algorithm for the R×C case"}. Statistics and Computing, 36, Article 195.} Aditionally, the MVN CDF is computed by the methods introduced in \href{https://www.researchgate.net/publication/2463953_Numerical_Computation_Of_Multivariate_Normal_Probabilities}{Genz, A. (2000). Numerical computation of multivariate normal probabilities. \emph{Journal of Computational and Graphical Statistics}}
+\href{https://link.springer.com/article/10.1007/s11222-026-10946-1}{Ubilla Pavez, P., Hermosilla, D. and Thraves, C. (2026): \emph{"An accurate, fast, and scalable ecological inference algorithm for the R×C case"}. Statistics and Computing, 36, Article 195.}. Aditionally, the MVN CDF is computed by the methods introduced in \href{https://www.researchgate.net/publication/2463953_Numerical_Computation_Of_Multivariate_Normal_Probabilities}{Genz, A. (2000). Numerical computation of multivariate normal probabilities. \emph{Journal of Computational and Graphical Statistics}}
 }
 \seealso{
 The \link{eim} object implementation.

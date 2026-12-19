@@ -303,6 +303,7 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
                                  Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix beta,
                                  Rcpp::NumericMatrix alpha, Rcpp::IntegerVector maximum_iterations,
                                  Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold,
+                                 Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
                                  Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose,
                                  Rcpp::String LP_method, Rcpp::LogicalVector project_every,
                                  Rcpp::String em_method, Rcpp::String monte_method,
@@ -324,6 +325,7 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
     Matrix AlphaR = convertToMatrix(alpha);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
+    std::string parametricConvergence = parametric_convergence;
     std::string monteMethod = monte_method;
     QMethodInput inputParams =
         initializeQMethodInput(EMAlg, 1000, 3000, monte_iter[0], monte_error[0], 0, monteMethod, false,
@@ -336,7 +338,8 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
     Matrix *expectedMat = NULL;
     Matrix *finalProb =
         EM_Algorithm(&XR, &WR, &VR, &BetaR, &AlphaR, maximum_iterations[0], maximum_seconds[0],
-                     log_stopping_threshold[0], maximum_newton[0], verbose[0], &elapsed, &total_iter, &logLikelihood,
+                     log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(), maximum_newton[0],
+                     verbose[0], &elapsed, &total_iter, &logLikelihood,
                      &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(),
                      &inputParams);
 
@@ -412,6 +415,7 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
                                           Rcpp::NumericMatrix alpha, Rcpp::IntegerVector maximum_iterations,
                                           Rcpp::NumericVector maximum_seconds,
                                           Rcpp::NumericVector log_stopping_threshold,
+                                          Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
                                           Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose,
                                           Rcpp::String LP_method, Rcpp::LogicalVector project_every,
                                           Rcpp::String em_method, Rcpp::String monte_method,
@@ -433,6 +437,7 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
     Matrix AlphaR = convertToMatrix(alpha);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
+    std::string parametricConvergence = parametric_convergence;
     std::string monteMethod = monte_method;
     QMethodInput inputParams =
         initializeQMethodInput(EMAlg, 1000, 3000, monte_iter[0], monte_error[0], 0, monteMethod, false,
@@ -445,7 +450,8 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
     Matrix *expectedMat = NULL;
     Matrix *finalProb = EM_Algorithm_Symmetric(
         &XR, &WR, &VR, &BetaR, &AlphaR, maximum_iterations[0], maximum_seconds[0], log_stopping_threshold[0],
-        maximum_newton[0], verbose[0], &elapsed, &total_iter, &logLikelihood, &condProbMat, &expectedMat,
+        param_threshold[0], parametricConvergence.c_str(), maximum_newton[0], verbose[0], &elapsed, &total_iter,
+        &logLikelihood, &condProbMat, &expectedMat,
         adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(), &inputParams);
 
     int S = VR.rows;
@@ -517,7 +523,9 @@ Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::Nu
                                   Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix beta,
                                   Rcpp::NumericMatrix alpha, Rcpp::IntegerVector maximum_iterations,
                                   Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds,
-                                  Rcpp::NumericVector log_stopping_threshold, Rcpp::IntegerVector maximum_newton,
+                                  Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold,
+                                  Rcpp::String parametric_convergence,
+                                  Rcpp::IntegerVector maximum_newton,
                                   Rcpp::LogicalVector verbose, Rcpp::String LP_method,
                                   Rcpp::LogicalVector project_every, Rcpp::String em_method,
                                   Rcpp::LogicalVector symmetric, Rcpp::String symmetric_weight_method)
@@ -538,6 +546,7 @@ Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::Nu
     Matrix AlphaR = convertToMatrix(alpha);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
+    std::string parametricConvergence = parametric_convergence;
     std::string symmetricWeightMethod = symmetric_weight_method;
 
     Matrix sdBeta = {NULL, 0, 0};
@@ -546,7 +555,8 @@ Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::Nu
     Matrix sdAlphaInv = {NULL, 0, 0};
 
     bootstrapParametric(&XR, &WR, &VR, &BetaR, &AlphaR, nboot[0], maximum_iterations[0], maximum_seconds[0],
-                        log_stopping_threshold[0], maximum_newton[0], verbose[0], &sdBeta, &sdAlpha,
+                        log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(),
+                        maximum_newton[0], verbose[0], &sdBeta, &sdAlpha,
                         &sdBetaInv, &sdAlphaInv,
                         adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(), symmetric[0],
                         symmetricWeightMethod.c_str());

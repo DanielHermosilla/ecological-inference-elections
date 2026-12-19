@@ -161,6 +161,67 @@ static void copy_matrix_array(Matrix *dest, const Matrix *src, int B)
     }
 }
 
+static void free_matrix_array(Matrix *arr, int B)
+{
+    if (arr == NULL)
+        return;
+    for (int b = 0; b < B; ++b)
+        freeMatrix(&arr[b]);
+    Free(arr);
+}
+
+/*
+ * Stopping rule on the probabilities, with the Frobenius norm of their change.
+ *
+ * "global_probability" compares the (g x c) matrices sum_b w_bg p_bgc / sum_b w_bg, which is the rule of the
+ * non-parametric EM (`convergeMatrix`). "probability" compares the p_bgc of every ballot box.
+ */
+static bool converge_parametric_probability(const Matrix *old_prob, const Matrix *new_prob, const Matrix *W, int B,
+                                            double threshold, const char *method)
+{
+    if (threshold <= 0.0)
+        return false;
+
+    const int G = old_prob[0].rows;
+    const int C = old_prob[0].cols;
+    double delta_sq = 0.0;
+
+    // sum_b w_bg p_bgc / sum_b w_bg
+    if (strcmp(method, "global_probability") == 0)
+    {
+        for (int g = 0; g < G; ++g)
+        {
+            double total_weight = 0.0;
+            for (int b = 0; b < B; ++b)
+                total_weight += MATRIX_AT_PTR(W, b, g);
+            if (total_weight <= 0.0)
+                continue;
+
+            for (int c = 0; c < C; ++c)
+            {
+                double delta = 0.0;
+                for (int b = 0; b < B; ++b)
+                    delta += MATRIX_AT_PTR(W, b, g) * (MATRIX_AT(new_prob[b], g, c) - MATRIX_AT(old_prob[b], g, c));
+                delta /= total_weight;
+                delta_sq += delta * delta;
+            }
+        }
+    }
+    // electoral unit probability
+    else
+    {
+        for (int b = 0; b < B; ++b)
+            for (int g = 0; g < G; ++g)
+                for (int c = 0; c < C; ++c)
+                {
+                    const double delta = MATRIX_AT(new_prob[b], g, c) - MATRIX_AT(old_prob[b], g, c);
+                    delta_sq += delta * delta;
+                }
+    }
+
+    return sqrt(delta_sq) < threshold;
+}
+
 static Matrix transpose_for_exact_context(const Matrix *X)
 {
     Matrix transposed = createMatrix(X->cols, X->rows);
@@ -303,6 +364,27 @@ static void projectQ(const Matrix *X, const Matrix *W, EMBuffers *buf, const Mat
     }
 
     freeMatrix(&temp);
+}
+
+// Adjusts q to the margins with the requested method. An empty or NULL method leaves q unchanged.
+static void adjust_q(Matrix *X, Matrix *W, EMBuffers *buf, const char *method, const Matrix *norm,
+                     const double *scale_factors)
+{
+    if (method == NULL)
+        return;
+    if (strcmp(method, "project_lp") == 0)
+        projectQ(X, W, buf, norm, scale_factors);
+    else if (strcmp(method, "kl") == 0)
+    {
+        for (int b = 0; b < buf->B; b++)
+            if (KL_project(X, W, buf->q_bgc, b) != 0)
+                LPW(X, W, buf->q_bgc, b);
+    }
+    else if (strcmp(method, "lp") == 0)
+    {
+        for (int b = 0; b < buf->B; b++)
+            LPW(X, W, buf->q_bgc, b);
+    }
 }
 
 // Calculates a B x G X C tensor with the probabilities of each district
@@ -1110,7 +1192,8 @@ static void apply_joint_kl_or_lp(Matrix *X, Matrix *W, EMBuffers *forward, EMBuf
 }
 
 Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Matrix *alpha, const int maxiter,
-                     const double maxtime, const double ll_threshold, const int maxnewton, const bool verbose,
+                     const double maxtime, const double ll_threshold, const double param_threshold,
+                     const char *parametric_convergence, const int maxnewton, const bool verbose,
                      double *out_elapsed, int *total_iterations, double *logLikelihood, Matrix **out_q,
                      Matrix **out_expected, const char *adjust_prob_cond_method, bool adjust_prob_cond_every,
                      const char *q_method, QMethodInput *q_params)
@@ -1130,9 +1213,8 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Matrix *alph
     if (q_method != NULL && strcmp(q_method, "exact") == 0)
         exact_ctx = create_parametric_exact_context(X, W, &X_exact);
 
-    bool use_kl = (adjust_prob_cond_method != NULL && strcmp(adjust_prob_cond_method, "kl") == 0);
-    bool use_project_lp = (adjust_prob_cond_method != NULL && strcmp(adjust_prob_cond_method, "project_lp") == 0);
-    bool use_lp = (adjust_prob_cond_method != NULL && strcmp(adjust_prob_cond_method, "lp") == 0);
+    const bool use_adjustment = adjust_prob_cond_method != NULL && strcmp(adjust_prob_cond_method, "") != 0;
+    const bool use_project_lp = use_adjustment && strcmp(adjust_prob_cond_method, "project_lp") == 0;
     double *scale_factors = NULL;
     Matrix norm = (Matrix){0};
     if (use_project_lp)
@@ -1150,23 +1232,17 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Matrix *alph
     double current_ll = -DBL_MAX;            // log-likelihood
     double new_ll = -DBL_MAX;                // log-likelihood
     double tol = 1.0;
+    const bool use_probability_convergence = strcmp(parametric_convergence, "log_likelihood") != 0;
+    Matrix *old_prob = use_probability_convergence ? alloc_matrix_array(B, G, buf.C) : NULL;
     for (int iter = 0; iter < maxiter; iter++)
     {
         *total_iterations += 1;
         tol = 1.0 / (iter + 1);
         E_step(X, W, V, &buf, q_method, q_params, exact_ctx, NULL);
+        if (use_probability_convergence)
+            copy_matrix_array(old_prob, buf.prob, B);
         if (adjust_prob_cond_every)
-        {
-            if (use_project_lp)
-                projectQ(X, W, &buf, &norm, scale_factors);
-            else if (use_kl)
-                for (int b = 0; b < B; b++)
-                    if (KL_project(X, W, buf.q_bgc, b) != 0)
-                        LPW(X, W, buf.q_bgc, b);
-            else if (use_lp)
-                for (int b = 0; b < B; b++)
-                    LPW(X, W, buf.q_bgc, b);
-        }
+            adjust_q(X, W, &buf, adjust_prob_cond_method, &norm, scale_factors);
         M_step(X, W, V, &buf, tol, maxnewton, verbose);
         new_ll = compute_ll_parametric(q_method, X, W, V, &buf, exact_ctx, q_params);
 
@@ -1180,10 +1256,21 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Matrix *alph
         }
 
         // Check for convergence
-        if (current_ll >= new_ll && verbose)
+        if (!use_probability_convergence && current_ll >= new_ll && verbose)
             Rprintf("Log-likelihood did not increase: %.6f -> %.6f\n", current_ll, new_ll);
 
-        if (fabs(new_ll - current_ll) <= ll_threshold || current_ll >= new_ll)
+        // It converges if:
+        // - Iterations are greater than 1 and;
+        // - The likelihood decreases more than the threshold (ll_threshold) or;
+        // - The probability converges or;
+        // - Log-likelihood increases.
+        const bool converged =
+            use_probability_convergence
+                ? iter >= 1 && (fabs(new_ll - current_ll) < ll_threshold ||
+                                converge_parametric_probability(old_prob, buf.prob, W, B, param_threshold,
+                                                                parametric_convergence))
+                : fabs(new_ll - current_ll) <= ll_threshold || current_ll >= new_ll;
+        if (converged)
         {
             if (verbose)
             {
@@ -1193,45 +1280,16 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Matrix *alph
         }
         current_ll = new_ll;
     }
+    // Closing of the algorithm.
+    // Final E-step, one adjustment of q, and the M-step.
     E_step(X, W, V, &buf, q_method, q_params, exact_ctx, NULL);
-    if (use_project_lp)
+    if (use_adjustment)
     {
-        projectQ(X, W, &buf, &norm, scale_factors);
+        adjust_q(X, W, &buf, adjust_prob_cond_method, &norm, scale_factors);
         M_step(X, W, V, &buf, tol, maxnewton, verbose);
-        new_ll = compute_ll_parametric(q_method, X, W, V, &buf, exact_ctx, q_params);
     }
-    else if (use_kl)
-    {
-        for (int b = 0; b < B; b++)
-            if (KL_project(X, W, buf.q_bgc, b) != 0)
-                LPW(X, W, buf.q_bgc, b);
-        M_step(X, W, V, &buf, tol, maxnewton, verbose);
-        new_ll = compute_ll_parametric(q_method, X, W, V, &buf, exact_ctx, q_params);
-    }
-    else if (use_lp)
-    {
-        for (int b = 0; b < B; b++)
-            LPW(X, W, buf.q_bgc, b);
-        M_step(X, W, V, &buf, tol, maxnewton, verbose);
-        new_ll = compute_ll_parametric(q_method, X, W, V, &buf, exact_ctx, q_params);
-    }
-
-    // Non-multinomial likelihood evaluation runs an E-step and overwrites q.
-    // Reapply the requested final adjustment before returning q.
-    if (q_method != NULL && strcmp(q_method, "mult") != 0)
-    {
-        if (use_project_lp)
-            projectQ(X, W, &buf, &norm, scale_factors);
-        else if (use_kl)
-            for (int b = 0; b < B; b++)
-                if (KL_project(X, W, buf.q_bgc, b) != 0)
-                    LPW(X, W, buf.q_bgc, b);
-        else if (use_lp)
-            for (int b = 0; b < B; b++)
-                LPW(X, W, buf.q_bgc, b);
-    }
-
-    clock_gettime(CLOCK_MONOTONIC_RAW, &t1);
+    // Newton may leave the probabilities of a trial step in the buffer
+    getProbability(&buf, V, &buf.alpha, &buf.beta);
 
     if (out_q != NULL)
     {
@@ -1245,6 +1303,13 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Matrix *alph
         compute_expected_outcome(W, buf.q_bgc, expected_out, B, G, buf.C);
         *out_expected = expected_out;
     }
+
+    // The log-likelihood belongs to the returned parameters. It goes after copying q because it may run an E-step,
+    // which overwrites it. Without an adjustment, the last iteration already evaluated these parameters.
+    if (use_adjustment)
+        new_ll = compute_ll_parametric(q_method, X, W, V, &buf, exact_ctx, q_params);
+
+    clock_gettime(CLOCK_MONOTONIC_RAW, &t1);
 
     // Compute elapsed seconds
     double sec = (double)(t1.tv_sec - t0.tv_sec);
@@ -1260,6 +1325,7 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Matrix *alph
     // detach buf.prob so we don't free it:
     buf.prob = NULL;
     free_EMBuffers(&buf);
+    free_matrix_array(old_prob, B);
     if (scale_factors != NULL)
         Free(scale_factors);
     if (norm.data != NULL)
@@ -1274,7 +1340,8 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Matrix *alph
 }
 
 Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Matrix *alpha, const int maxiter,
-                               const double maxtime, const double ll_threshold, const int maxnewton, const bool verbose,
+                               const double maxtime, const double ll_threshold, const double param_threshold,
+                               const char *parametric_convergence, const int maxnewton, const bool verbose,
                                double *out_elapsed, int *total_iterations, double *logLikelihood, Matrix **out_q,
                                Matrix **out_expected, const char *adjust_prob_cond_method, bool adjust_prob_cond_every,
                                const char *q_method, QMethodInput *q_params)
@@ -1318,6 +1385,9 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Ma
     double new_ll_forward = -DBL_MAX;
     double new_ll_reverse = -DBL_MAX;
     double tol = 1.0;
+    const bool use_probability_convergence = strcmp(parametric_convergence, "log_likelihood") != 0;
+    Matrix *old_prob_forward = use_probability_convergence ? alloc_matrix_array(B, G, C) : NULL;
+    Matrix *old_prob_reverse = use_probability_convergence ? alloc_matrix_array(B, C, G) : NULL;
 
     for (int iter = 0; iter < maxiter; ++iter)
     {
@@ -1326,6 +1396,11 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Ma
 
         E_step(X, W, V, &forward, q_method, q_params, exact_forward, NULL);
         E_step(W, X, V, &reverse, q_method, q_params, exact_reverse, NULL);
+        if (use_probability_convergence)
+        {
+            copy_matrix_array(old_prob_forward, forward.prob, B);
+            copy_matrix_array(old_prob_reverse, reverse.prob, B);
+        }
 
         if (adjust_prob_cond_every && (use_kl || use_project_lp))
             apply_joint_kl_or_lp(X, W, &forward, &reverse);
@@ -1349,10 +1424,27 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Ma
                     new_ll_forward, new_ll_reverse);
         }
 
-        bool converged_forward =
-            fabs(new_ll_forward - old_ll_forward) <= ll_threshold || old_ll_forward >= new_ll_forward;
-        bool converged_reverse =
-            fabs(new_ll_reverse - old_ll_reverse) <= ll_threshold || old_ll_reverse >= new_ll_reverse;
+        // Both directions must satisfy the rule
+        bool converged_forward;
+        bool converged_reverse;
+        if (use_probability_convergence)
+        {
+            converged_forward =
+                iter >= 1 && (fabs(new_ll_forward - old_ll_forward) < ll_threshold ||
+                              converge_parametric_probability(old_prob_forward, forward.prob, W, B, param_threshold,
+                                                              parametric_convergence));
+            converged_reverse =
+                iter >= 1 && (fabs(new_ll_reverse - old_ll_reverse) < ll_threshold ||
+                              converge_parametric_probability(old_prob_reverse, reverse.prob, X, B, param_threshold,
+                                                              parametric_convergence));
+        }
+        else
+        {
+            converged_forward =
+                fabs(new_ll_forward - old_ll_forward) <= ll_threshold || old_ll_forward >= new_ll_forward;
+            converged_reverse =
+                fabs(new_ll_reverse - old_ll_reverse) <= ll_threshold || old_ll_reverse >= new_ll_reverse;
+        }
         if (converged_forward && converged_reverse)
         {
             if (verbose)
@@ -1364,6 +1456,7 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Ma
         old_ll_reverse = new_ll_reverse;
     }
 
+    // Same closing as EM_Algorithm(), with one E-step per direction and one joint adjustment
     E_step(X, W, V, &forward, q_method, q_params, exact_forward, NULL);
     E_step(W, X, V, &reverse, q_method, q_params, exact_reverse, NULL);
     if (use_kl || use_project_lp)
@@ -1374,21 +1467,7 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Ma
 
     M_step(X, W, V, &forward, tol, maxnewton, verbose);
     M_step(W, X, V, &reverse, tol, maxnewton, verbose);
-    new_ll_forward = compute_ll_parametric(q_method, X, W, V, &forward, exact_forward, q_params);
-    new_ll_reverse = compute_ll_parametric(q_method, W, X, V, &reverse, exact_reverse, q_params);
-
-    // Non-multinomial likelihood evaluation runs an E-step and overwrites q.
-    // Restore the requested joint adjustment before returning q.
-    if (q_method != NULL && strcmp(q_method, "mult") != 0)
-    {
-        if (use_kl || use_project_lp)
-            apply_joint_kl_or_lp(X, W, &forward, &reverse);
-        average_expected_outcomes_update_q(X, W, &forward, &reverse);
-        if (use_lp)
-            apply_joint_or_separate_lp(X, W, &forward, &reverse);
-    }
-
-    clock_gettime(CLOCK_MONOTONIC_RAW, &t1);
+    getProbability(&forward, V, &forward.alpha, &forward.beta);
 
     if (out_q != NULL)
     {
@@ -1402,6 +1481,12 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Ma
         compute_expected_outcome(W, forward.q_bgc, expected_out, B, G, forward.C);
         *out_expected = expected_out;
     }
+
+    // As in EM_Algorithm(), evaluated at the returned parameters once q has been copied
+    new_ll_forward = compute_ll_parametric(q_method, X, W, V, &forward, exact_forward, q_params);
+    new_ll_reverse = compute_ll_parametric(q_method, W, X, V, &reverse, exact_reverse, q_params);
+
+    clock_gettime(CLOCK_MONOTONIC_RAW, &t1);
 
     double sec = (double)(t1.tv_sec - t0.tv_sec);
     double nsec = (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
@@ -1422,6 +1507,8 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *beta, Ma
     freeMatrix(&reverse.beta);
     free_EMBuffers(&forward);
     free_EMBuffers(&reverse);
+    free_matrix_array(old_prob_forward, B);
+    free_matrix_array(old_prob_reverse, B);
     if (exact_forward != NULL)
         cleanup(exact_forward);
     if (exact_reverse != NULL)

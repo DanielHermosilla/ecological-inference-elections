@@ -108,6 +108,17 @@
         }
     }
 
+    valid_parametric_convergence <- c("global_probability", "probability", "log_likelihood")
+    if ("parametric_convergence" %in% names(args) &&
+        (!is.character(args$parametric_convergence) ||
+            length(args$parametric_convergence) != 1 ||
+            !(args$parametric_convergence %in% valid_parametric_convergence))) {
+        stop(
+            "Invalid 'parametric_convergence'. Must be one of: ",
+            paste(valid_parametric_convergence, collapse = ", ")
+        )
+    }
+
     # Verbose argument
     if ("verbose" %in% names(args) && !is.logical(args$verbose)) {
         stop("run_em: Invalid 'verbose'. It has to be a boolean.")
@@ -702,6 +713,8 @@
     object$maxiter <- control$maxiter
     object$maxtime <- control$maxtime
     object$ll_threshold <- control$ll_threshold
+    object$param_threshold <- control$param_threshold
+    object$parametric_convergence <- control$parametric_convergence
     object$maxnewton <- control$maxnewton
     object$adjust_prob_cond_method <- control$adjust_prob_cond_method
     object$adjust_prob_cond_every <- control$adjust_prob_cond_every
@@ -1063,6 +1076,8 @@
         control$maxiter,
         control$maxtime,
         control$ll_threshold,
+        control$param_threshold,
+        control$parametric_convergence,
         control$maxnewton,
         control$verbose,
         control$adjust_prob_cond_method,

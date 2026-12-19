@@ -44,6 +44,7 @@ extern "C"
 
     void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, Matrix *beta, Matrix *alpha,
                              int bootiter, const int maxiter, const double maxtime, const double ll_threshold,
+                             const double param_threshold, const char *parametric_convergence,
                              const int maxnewton, const bool verbose, Matrix *sdBeta, Matrix *sdAlpha,
                              Matrix *sdBetaInv, Matrix *sdAlphaInv,
                              const char *adjust_prob_cond_method, bool adjust_prob_cond_every,

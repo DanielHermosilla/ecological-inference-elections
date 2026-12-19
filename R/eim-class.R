@@ -148,6 +148,8 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
             "maxiter",
             "maxtime",
             "ll_threshold",
+            "param_threshold",
+            "parametric_convergence",
             "cond_prob",
             "sd",
             "group_agg",
@@ -251,10 +253,15 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #'   algorithm. This is checked at every iteration of the EM algorithm. The default value is `3600`, which corresponds to an hour.
 #'
 #' @param param_threshold An optional numeric value indicating the Frobenius-norm threshold for
-#'   the difference between consecutive probability matrices required to stop iterating. The default value is `0.001`. Note that the algorithm will stop if either `ll_threshold` **or** `param_threshold` is accomplished.
+#'   the difference between consecutive probability matrices required to stop iterating. The default value is `0.001`. Note that the algorithm will stop if either `ll_threshold` **or** `param_threshold` is accomplished. With `V`, the matrices that are compared depend on `parametric_convergence`.
 #'
 #' @param ll_threshold An optional numeric value indicating the minimum difference between consecutive log-likelihood values to stop iterating. The default value is `inf`, essentially deactivating
 #' the threshold. Note that the algorithm will stop if either `ll_threshold` **or** `param_threshold` is accomplished.
+#'
+#' @param parametric_convergence String with the stopping rule used when `V` is supplied. All three also stop at `ll_threshold`.
+#'   - `"global_probability"` (default): `param_threshold` bounds the Frobenius norm of the change in the global `(g x c)` matrix, the average of the ballot-box probabilities weighted by `W`. It is the rule of the non-parametric model.
+#'   - `"probability"`: the same norm over the probabilities of every ballot box.
+#'   - `"log_likelihood"`: ignores `param_threshold` and stops when the log-likelihood does not increase.
 #'
 #' @param compute_ll An optional boolean indicating whether to compute the log-likelihood at each iteration. The default value is `TRUE`.
 #'
@@ -337,8 +344,8 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #' 	 \item{expected_outcome}{
 #'     A `(g x c x b)` 3d-array with the expected votes cast for each ballot-box.
 #'   }
-#'   \item{logLik}{The reported log-likelihood. For a non-parametric, non-symmetric fit,
-#'     it is evaluated at the returned probability matrix.}
+#'   \item{logLik}{The reported log-likelihood. For a non-symmetric fit, with or without `V`,
+#'     it is evaluated at the returned probabilities.}
 #'   \item{iterations}{The total number of iterations performed by the EM algorithm.}
 #'   \item{time}{The total execution time of the algorithm in seconds.}
 #'   \item{status}{
@@ -433,6 +440,7 @@ run_em <- function(object = NULL,
                    adjust_prob_cond_method = "project_lp",
                    adjust_prob_cond_every = FALSE,
                    maxnewton = 1,
+                   parametric_convergence = "global_probability",
                    beta_init = NULL,
                    alpha_init = NULL,
                    scale_factor = 1,
@@ -490,6 +498,7 @@ run_em <- function(object = NULL,
         adjust_prob_cond_method = adjust_prob_cond_method,
         adjust_prob_cond_every = adjust_prob_cond_every,
         maxnewton = maxnewton,
+        parametric_convergence = parametric_convergence,
         mvncdf_method = mvncdf_method,
         mvncdf_error = mvncdf_error,
         mvncdf_samples = mvncdf_samples,
@@ -712,6 +721,12 @@ bootstrap <- function(object = NULL,
         maxiter <- if (!is.null(all_params$maxiter)) all_params$maxiter else 1000
         maxtime <- if (!is.null(all_params$maxtime)) all_params$maxtime else 3600
         verbose <- if (!is.null(all_params$verbose)) all_params$verbose else FALSE
+        param_threshold <- if (!is.null(all_params$param_threshold)) all_params$param_threshold else 0.001
+        parametric_convergence <- if (!is.null(all_params$parametric_convergence)) {
+            all_params$parametric_convergence
+        } else {
+            "global_probability"
+        }
         adjust_prob_cond_method <- if (!is.null(all_params$adjust_prob_cond_method)) all_params$adjust_prob_cond_method else "project_lp"
         adjust_prob_cond_every <- if (!is.null(all_params$adjust_prob_cond_every)) all_params$adjust_prob_cond_every else FALSE
 
@@ -731,6 +746,8 @@ bootstrap <- function(object = NULL,
             as.integer(nboot),
             as.double(maxtime),
             as.double(ll_threshold),
+            as.double(param_threshold),
+            as.character(parametric_convergence),
             as.integer(maxnewton),
             as.logical(verbose),
             as.character(adjust_prob_cond_method),

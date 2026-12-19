@@ -129,7 +129,8 @@ Matrix standardDeviations(Matrix *bootstrapResults, Matrix *sumMatrix, int total
 }
 
 void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, Matrix *beta, Matrix *alpha, int bootiter,
-                         const int maxiter, const double maxtime, const double ll_threshold, const int maxnewton,
+                         const int maxiter, const double maxtime, const double ll_threshold,
+                         const double param_threshold, const char *parametric_convergence, const int maxnewton,
                          const bool verbose, Matrix *sdBeta, Matrix *sdAlpha, Matrix *sdBetaInv, Matrix *sdAlphaInv,
                          const char *adjust_prob_cond_method, bool adjust_prob_cond_every, const char *q_method,
                          bool symmetric, const char *symmetric_weight_method)
@@ -234,15 +235,15 @@ sampling:
         if (use_joint_symmetric)
         {
             finalProb = EM_Algorithm_Symmetric(
-                &iterX, &iterW, &iterV, &BetaR, &AlphaR, maxiter, maxtime, ll_threshold, maxnewton, false,
-                &elapsed, &total_iter, &log_likelihood, NULL, NULL,
+                &iterX, &iterW, &iterV, &BetaR, &AlphaR, maxiter, maxtime, ll_threshold, param_threshold,
+                parametric_convergence, maxnewton, false, &elapsed, &total_iter, &log_likelihood, NULL, NULL,
                 adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
         }
         else
         {
             finalProb = EM_Algorithm(
-                &iterX, &iterW, &iterV, &BetaR, &AlphaR, maxiter, maxtime, ll_threshold, maxnewton, false,
-                &elapsed, &total_iter, &log_likelihood, NULL, NULL,
+                &iterX, &iterW, &iterV, &BetaR, &AlphaR, maxiter, maxtime, ll_threshold, param_threshold,
+                parametric_convergence, maxnewton, false, &elapsed, &total_iter, &log_likelihood, NULL, NULL,
                 adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
 
             if (use_separate_directions)
@@ -250,8 +251,9 @@ sampling:
                 BetaInvR = createMatrix(iterX.cols, iterW.cols - 1);
                 AlphaInvR = createMatrix(iterW.cols - 1, iterV.cols);
                 finalProbInv = EM_Algorithm(
-                    &iterW, &iterX, &iterV, &BetaInvR, &AlphaInvR, maxiter, maxtime, ll_threshold, maxnewton, false,
-                    &elapsed, &total_iter, &log_likelihood, NULL, NULL,
+                    &iterW, &iterX, &iterV, &BetaInvR, &AlphaInvR, maxiter, maxtime, ll_threshold,
+                    param_threshold, parametric_convergence, maxnewton, false, &elapsed, &total_iter,
+                    &log_likelihood, NULL, NULL,
                     adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
             }
         }
