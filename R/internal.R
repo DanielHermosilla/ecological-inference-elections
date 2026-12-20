@@ -222,9 +222,11 @@
 #'
 #' @param X A matrix representing candidate votes per ballot box.
 #' @param W A matrix representing group votes per ballot box.
+#' @param V Optional matrix with the attributes per ballot box.
+#' @param T Optional array with the attributes per ballot box and group.
 #' @return Stops execution if validation fails.
 #' @noRd
-.validate_eim <- function(X, W, V = NULL) {
+.validate_eim <- function(X, W, V = NULL, T = NULL) {
     # Ensure X and W are provided
     if (is.null(X) || is.null(W)) {
         stop("Either provide X and W matrices, or a valid JSON path containing them.")
@@ -272,6 +274,21 @@
         }
     }
 
+    if (!is.null(T)) {
+        if (!is.numeric(T) || length(dim(T)) != 3L) {
+            stop("'T' must be a numeric array with three dimensions (b x g x a).")
+        }
+        if (dim(T)[1] != nrow(W) || dim(T)[2] != ncol(W) || dim(T)[3] < 1L) {
+            stop(
+                "'T' must have dimensions (b x g x a), with b = ", nrow(W), " ballot boxes, g = ", ncol(W),
+                " groups and at least one covariate."
+            )
+        }
+        if (any(!is.finite(T))) {
+            stop("'T' cannot contain missing or infinite values.")
+        }
+    }
+
     # Check for missing values
     if (any(is.na(X)) || any(is.na(W))) {
         stop("Matrices 'X' and 'W' cannot contain missing values (NA).")
@@ -285,7 +302,7 @@
 #' Validate the 'eim' object JSON path
 #'
 #' @param json_path A path to a JSON file containing `"X"` and `"W"`.
-#' @return A list with the `"X"` and `"W"` matrix (and `"V"` if provided). Stops execution if validation fails.
+#' @return A list with the `"X"` and `"W"` matrix (and `"V"` and `"T"` if provided). Stops execution if validation fails.
 #' @noRd
 .validate_json_eim <- function(json_path) {
     if (!file.exists(json_path)) {
@@ -313,6 +330,10 @@
 
     if ("V" %in% names(data) && !is.null(data$V)) {
         result$V <- as.matrix(data$V)
+    }
+
+    if ("T" %in% names(data) && !is.null(data[["T"]])) {
+        result$T <- data[["T"]]
     }
 
     result
@@ -538,6 +559,7 @@
 #' @param X Candidate-vote matrix.
 #' @param W Group-vote matrix.
 #' @param V Optional attribute matrix for the parametric model.
+#' @param T Optional array of attributes per group for the parametric model.
 #' @param json_path Optional JSON path used to build the object.
 #' @param scale_factor Numeric scaling factor applied to `X` and `W`.
 #' @param method Character string with the selected EM method.
@@ -549,19 +571,24 @@
                                    X,
                                    W,
                                    V,
+                                   T,
                                    json_path,
                                    scale_factor,
                                    method,
                                    allow_mismatch,
                                    group_agg) {
     if (is.null(object)) {
-        object <- eim(X = X, W = W, V = V, json_path = json_path)
+        object <- eim(X = X, W = W, V = V, json_path = json_path, T = T)
     } else if (!inherits(object, "eim")) {
         stop("run_em: The object must be initialized with the eim() function.")
     }
 
     if (!is.null(V)) {
         object$V <- V
+    }
+    if (!is.null(T)) {
+        .validate_eim(object$X, object$W, T = T)
+        object$T <- T
     }
 
     if (scale_factor != 1) {
@@ -584,6 +611,7 @@
     }
 
     object <- .run_em_apply_group_agg(object, group_agg)
+    object$T_agg <- .aggregate_group_covariates(object[["T"]], object$W, object$group_agg)
     object$method <- method
     object
 }
@@ -615,29 +643,6 @@
     }
 
     object
-}
-
-#' Internal function!
-#'
-#' Build the recursive call used for the reverse parametric symmetric run.
-#'
-#' @param base_call Original `run_em()` call.
-#' @param object The forward-run `eim` object.
-#' @return A modified call object for the reverse parametric run.
-#' @noRd
-.run_em_parametric_inverse_call <- function(base_call, object) {
-    base_call_sym <- base_call
-    base_call_sym$symmetric <- FALSE
-    base_call_sym$X <- object$W
-    base_call_sym$W <- object$X
-    base_call_sym$V <- object$V
-    base_call_sym$json_path <- NULL
-    base_call_sym$object <- NULL
-    base_call_sym$scale_factor <- 1
-    base_call_sym$alpha_init <- NULL
-    base_call_sym$beta_init <- NULL
-
-    base_call_sym
 }
 
 #' Internal function!
@@ -676,13 +681,12 @@
 #'
 #' @param object An `eim` object.
 #' @param resulting_values Output list returned by `EMAlgorithmParametric`.
-#' @param W_matrix Group matrix used in the fit.
-#' @param V_matrix Attribute matrix used in the fit.
+#' @param design Output of `.parametric_design()` used in the fit.
 #' @param control List with the active `run_em()` controls.
 #' @return The updated `eim` object.
 #' @noRd
-.run_em_assign_parametric_results <- function(object, resulting_values, W_matrix, V_matrix, control) {
-    dimnames_3d <- .run_em_dimnames(object, W_matrix)
+.run_em_assign_parametric_results <- function(object, resulting_values, design, control) {
+    dimnames_3d <- .run_em_dimnames(object, design$W)
 
     object$prob <- resulting_values$prob
     dimnames(object$prob) <- dimnames_3d
@@ -690,22 +694,11 @@
     dimnames(object$cond_prob) <- dimnames_3d
     object$expected_outcome <- resulting_values$expected_outcome
     dimnames(object$expected_outcome) <- dimnames_3d
-    object$alpha <- resulting_values$alpha
 
-    if (!is.null(colnames(W_matrix))) {
-        rownames(object$alpha) <- colnames(W_matrix)
-    }
-    if (!is.null(colnames(object$X))) {
-        colnames(object$alpha) <- colnames(object$X)[-ncol(object$X)]
-    }
-
-    object$beta <- resulting_values$beta
-    if (!is.null(colnames(object$X))) {
-        rownames(object$beta) <- colnames(object$X)[-ncol(object$X)]
-    }
-    if (!is.null(colnames(V_matrix))) {
-        colnames(object$beta) <- colnames(V_matrix)
-    }
+    coefficients <- .named_coefficients(resulting_values$theta, design, object$X)
+    object$alpha <- coefficients$alpha
+    object$beta <- coefficients$beta
+    object$gamma <- coefficients$gamma
 
     object$iterations <- as.numeric(resulting_values$iter)
     object$logLik <- as.numeric(resulting_values$logLik)
@@ -727,18 +720,26 @@
 #' Combine the forward and reverse parametric runs into a symmetric result.
 #'
 #' @param object The forward-run `eim` object.
-#' @param inverse The reverse-run `eim` object.
-#' @param W_matrix Group matrix used in the forward fit.
+#' @param inverse Output list returned by `EMAlgorithmParametric` for the reverse run.
+#' @param design Output of `.parametric_design()` used in both fits.
 #' @return The symmetric parametric `eim` object.
 #' @noRd
-.run_em_apply_parametric_symmetry <- function(object, inverse, W_matrix) {
-    object$alpha_inv <- inverse$alpha
-    object$beta_inv <- inverse$beta
+.run_em_apply_parametric_symmetry <- function(object, inverse, design) {
+    coefficients <- .named_coefficients(inverse$theta, design, object$X, reverse = TRUE)
+    object$alpha_inv <- coefficients$alpha
+    object$beta_inv <- coefficients$beta
+    object$gamma_inv <- coefficients$gamma
+
+    W_matrix <- design$W
+    dimnames_inv <- list(colnames(object$X), colnames(W_matrix), rownames(W_matrix))
     object$cond_prob_inv <- inverse$cond_prob
+    dimnames(object$cond_prob_inv) <- dimnames_inv
     object$prob_inv <- inverse$prob
+    dimnames(object$prob_inv) <- dimnames_inv
     object$expected_outcome_inv <- inverse$expected_outcome
+    dimnames(object$expected_outcome_inv) <- dimnames_inv
     object$time <- object$time + inverse$time
-    object$iterations <- object$iterations + inverse$iterations
+    object$iterations <- object$iterations + as.numeric(inverse$iter)
 
     averaged_expected_outcome <- 0.5 * (object$expected_outcome + aperm(inverse$expected_outcome, c(2, 1, 3)))
     object$expected_outcome <- averaged_expected_outcome
@@ -1018,7 +1019,7 @@
 #'
 #' Execute the parametric branch of `run_em()`.
 #'
-#' @param object A prepared `eim` object with `V`.
+#' @param object A prepared `eim` object with `V` or `T`.
 #' @param control List with the active `run_em()` controls.
 #' @return An updated `eim` object with parametric EM results.
 #' @noRd
@@ -1036,78 +1037,60 @@
         object$mvncdf_error <- control$mvncdf_error
     }
 
-    W_matrix <- .run_em_working_group_matrix(object)
-    V_matrix <- object$V
-    num_candidates <- ncol(object$X)
-    num_groups <- ncol(W_matrix)
-    num_attributes <- ncol(V_matrix)
-
-    alpha <- if (is.null(control$alpha_init)) {
-        matrix(0, nrow = num_groups, ncol = num_candidates - 1)
-    } else {
-        control$alpha_init
-    }
-    beta <- if (is.null(control$beta_init)) {
-        matrix(0, nrow = num_candidates - 1, ncol = num_attributes)
-    } else {
-        control$beta_init
-    }
-
-    if (!is.matrix(alpha) || nrow(alpha) != num_groups || ncol(alpha) != num_candidates - 1) {
-        stop("run_em: 'alpha' must be a matrix with dimensions (g x (c-1)).")
-    }
-    if (!is.matrix(beta) || nrow(beta) != num_candidates - 1 || ncol(beta) != num_attributes) {
-        stop("run_em: 'beta' must be a matrix with dimensions ((c-1) x a).")
-    }
-
-    use_joint_parametric <- isTRUE(control$symmetric) && identical(control$symmetric_weight_method, "joint")
-    parametric_algorithm <- if (use_joint_parametric) {
-        EMAlgorithmParametricSymmetric
-    } else {
-        EMAlgorithmParametric
-    }
-
-    resulting_values <- parametric_algorithm(
-        as.matrix(object$X),
-        as.matrix(W_matrix),
-        as.matrix(V_matrix),
-        as.matrix(alpha),
-        as.matrix(beta),
-        control$maxiter,
-        control$maxtime,
-        control$ll_threshold,
-        control$param_threshold,
-        control$parametric_convergence,
-        control$maxnewton,
-        control$verbose,
-        control$adjust_prob_cond_method,
-        control$adjust_prob_cond_every,
-        control$method,
-        if (!is.null(object$mvncdf_method)) object$mvncdf_method else "genz",
-        as.numeric(if (!is.null(object$mvncdf_error)) object$mvncdf_error else 1e-3),
-        as.integer(if (!is.null(object$mvncdf_samples)) object$mvncdf_samples else 5000)
+    design <- .parametric_design(object)
+    theta <- .initial_theta(
+        control$alpha_init, control$beta_init, control$gamma_init, design, ncol(object$X), "run_em"
     )
+    .validate_design(design, "run_em")
 
-    object <- .run_em_assign_parametric_results(object, resulting_values, W_matrix, V_matrix, control)
+    # The covariates of T belong to the groups, which are the columns in the reverse direction
+    fit <- function(algorithm, X, W, theta, ...) {
+        algorithm(
+            as.matrix(X),
+            as.matrix(W),
+            as.matrix(design$V),
+            if (is.null(design$T)) numeric(0) else design$T,
+            theta,
+            control$maxiter,
+            control$maxtime,
+            control$ll_threshold,
+            control$param_threshold,
+            control$parametric_convergence,
+            control$maxnewton,
+            control$verbose,
+            control$adjust_prob_cond_method,
+            control$adjust_prob_cond_every,
+            control$method,
+            if (!is.null(object$mvncdf_method)) object$mvncdf_method else "genz",
+            as.numeric(if (!is.null(object$mvncdf_error)) object$mvncdf_error else 1e-3),
+            as.integer(if (!is.null(object$mvncdf_samples)) object$mvncdf_samples else 5000),
+            ...
+        )
+    }
+
+    object$alpha_inv <- NULL
+    object$beta_inv <- NULL
+    object$gamma_inv <- NULL
+
+    if (isTRUE(control$symmetric) && identical(control$symmetric_weight_method, "joint")) {
+        resulting_values <- fit(EMAlgorithmParametricSymmetric, object$X, design$W, theta)
+        object <- .run_em_assign_parametric_results(object, resulting_values, design, control)
+        return(.run_em_finalize_joint(object))
+    }
+
+    resulting_values <- fit(EMAlgorithmParametric, object$X, design$W, theta, reverse = FALSE)
+    object <- .run_em_assign_parametric_results(object, resulting_values, design, control)
     if (!control$symmetric) {
-        object$alpha_inv <- NULL
-        object$beta_inv <- NULL
         return(object)
     }
 
-    if (use_joint_parametric) {
-        object$alpha_inv <- NULL
-        object$beta_inv <- NULL
-        object$cond_prob_inv <- NULL
-        object$prob_inv <- NULL
-        object$expected_outcome_inv <- NULL
-        object$symmetric_weight_method <- "joint"
-        object$symmetric_weights <- c(original = 0.5, reverse = 0.5)
-        return(object)
+    # Reverse run, with the candidates as rows. It starts at zero.
+    if (!is.null(control$all_params$seed)) {
+        set.seed(control$all_params$seed)
     }
-
-    inverse <- eval(.run_em_parametric_inverse_call(control$base_call, object), control$caller_env)
-    .run_em_apply_parametric_symmetry(object, inverse, W_matrix)
+    theta_inv <- numeric((ncol(design$W) - 1L) * (ncol(object$X) * (1L + design$At) + design$Av))
+    inverse <- fit(EMAlgorithmParametric, design$W, object$X, theta_inv, reverse = TRUE)
+    .run_em_apply_parametric_symmetry(object, inverse, design)
 }
 
 #' Internal function!

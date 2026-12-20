@@ -23,11 +23,14 @@ Under this model, probabilities are computed using a multinomial softmax. Specif
 
 $$
 p_{bgc}=
-\frac{\exp\!\big(\alpha_{gc} + (V\beta^{T})_{bc}\big)}
-{1+\sum_{j=1}^{C-1}\exp\!\big(\alpha_{gj} + (V\beta^{T})_{bj}\big)}.
+\frac{\exp(\eta_{bgc})}{1+\sum_{j=1}^{C-1}\exp(\eta_{bgj})},
+\qquad
+\eta_{bgc}=\alpha_{gc}+\sum_{a}\beta_{ca}v_{ba}+\sum_{a}\gamma_{gca}t_{bga},
 $$
 
-Thus, the initial probabilities depend on the parameters `beta` and `alpha`, which are set to zero by default if not provided.
+where $\eta_{bgC}=0$ for the last candidate. There are two kinds of covariates: the matrix `V` contains covariates of the electoral unit, $v_{ba}$, whose effect is common to all groups, and the array `T` contains covariates of each group in each electoral unit, $t_{bga}$, with a different effect for each group. Either of them can be omitted.
+
+The initial probabilities depend on the parameters `alpha`, `beta` and `gamma`, which are set to zero by default if not provided.
 
 ## Simulating a parametric election
 
@@ -58,9 +61,16 @@ election
 
 The model is estimated using the same function as in the non-covariate case. A minimal example is shown below:
 
-```{r}
+```{r, warning = FALSE}
 result <- run_em(election)
 ```
+
+Here `run_em()` issues a warning, not shown above. The 20 covariates take only 10 different values, one per district, so different coefficients give the same probabilities. The probabilities can be used as usual, but the individual coefficients should not be interpreted. The function `check_identification()` reports this without running the model:
+
+```{r}
+check_identification(election)[c("columns", "rank_M", "identified")]
+```
+
 The quality of the estimated solution can be assessed by computing the mean absolute error (MAE):
 ```{r}
 mae <- mean(abs(result$prob - result$real_prob))
@@ -111,6 +121,30 @@ improvement <- (non_parametric_mae - parametric_global_mae) /
 improvement
 ```
 The resulting value represents the percentage reduction in MAE achieved by incorporating covariates, relative to the non-parametric baseline.
+
+## Covariates with an effect per group
+
+A covariate in `V` shifts the votes of all groups in the same direction. If a covariate may affect each group differently, or if its value differs across groups, it should be included in `T`, an array with dimensions electoral units, groups and covariates. In the following example, a covariate increases the support for the first candidate in one group and decreases it in the other:
+
+```{r}
+set.seed(1)
+covariate <- rnorm(100)
+W <- cbind(rbinom(100, 200, rbeta(100, 2, 2)), 0)
+W[, 2] <- 200 - W[, 1]
+votes <- rbinom(100, W[, 1], plogis(covariate)) + rbinom(100, W[, 2], plogis(-covariate))
+X <- cbind(votes, 200 - votes)
+
+by_group <- run_em(X = X, W = W, T = array(covariate, dim = c(100, 2, 1)))
+by_group$gamma
+```
+
+The two coefficients have opposite signs. When the same covariate is included in `V`, its single coefficient cannot represent both effects:
+
+```{r}
+run_em(X = X, W = W, V = matrix(covariate))$beta
+```
+
+The same covariate cannot be included in both `V` and `T`.
 
 ## Reducing dimensionality with PCA
 

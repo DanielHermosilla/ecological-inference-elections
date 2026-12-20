@@ -29,9 +29,8 @@ SOFTWARE.
 #include "multivariate-pdf.h"
 #include "utils_matrix.h"
 #include <R.h>
-#include <R_ext/BLAS.h>
 #include <R_ext/Memory.h>
-#include <R_ext/RS.h>    /* for R_Calloc/R_Free, F77_CALL */
+#include <R_ext/RS.h>    /* for R_Calloc/R_Free */
 #include <R_ext/Utils.h> // for R_CheckUserInterrupt
 #include <Rinternals.h>
 #include <dirent.h>
@@ -56,89 +55,106 @@ SOFTWARE.
 #ifndef CLOCK_MONOTONIC_RAW
 #define CLOCK_MONOTONIC_RAW 4
 #endif
-#ifndef BLAS_INT
-#define BLAS_INT int
-#endif
 #undef I
 
+/*
+ * State of one direction of the parametric EM.
+ *
+ * The parameters are stored in a single vector theta = (phi_1, ..., phi_{C-1}), with
+ *   phi_c = (alpha_1c..alpha_Gc, beta_c1..beta_cAv, gamma_1c1..gamma_1cAt, ..., gamma_Gc1..gamma_GcAt),
+ * so that the logit of candidate c is eta_bgc = m_bg' phi_c, where m_bg = (e_g, v_b, e_g (x) t_bg). The last candidate
+ * is the reference, with eta = 0.
+ *
+ * In the reverse direction the rows of prob and q_bgc are the candidates and their columns are the groups. The
+ * covariate t_bga still belongs to a group, which is then a column; `reverse` indicates that case.
+ */
 typedef struct
 {
-    int B, G, C, A, D;
-    Matrix *prob;  // length B, each G x C
-    Matrix S_bc;   // B x C
-    Matrix *q_bgc; // length B, each G x C
-    Matrix VxA;    // B x (C-1)
-    Matrix beta;
-    Matrix alpha;
-    Matrix grad_beta;  // (C-1) x A
-    Matrix grad_alpha; // G x (C-1)
-    Matrix H;          // D x D Hessian
-    double *gvec;      // length D
-    double *vvec;      // length D
+    int B, G, C;
+    int Av;       // Columns of V, may be zero
+    int At;       // Covariates per group in T, may be zero
+    int dim_phi;  // Length of phi_c and m_bg: G + Av + G * At
+    int D;        // Length of theta: dim_phi * (C - 1)
+    int nnz;      // Non-zero entries of m_bg: 1 + Av + At
+    bool reverse; // Whether T belongs to the columns
+    const Matrix *V; // B x Av, not owned
+    const Matrix *T; // (B * groups) x At with t_bga in row b + B * g, not owned. NULL if At = 0
+
+    double *theta;   // length D
+    Matrix *prob;    // length B, each G x C
+    Matrix S_bc;     // B x C
+    Matrix *q_bgc;   // length B, each G x C
+    Matrix H;        // D x D, minus the Hessian of the objective
+    double *gvec;    // length D, gradient
+    double *vvec;    // length D, Newton step
+    double *v_beta;  // length C-1, sum_a beta_ca v_ba
+    double *eta;     // length C-1, logits
+    int *m_index;    // length nnz, positions of the non-zero entries of m_bg
+    double *m_value; // (C-1) x nnz, values of those entries for each column
 } EMBuffers;
 
 extern EMContext *createEMContext(Matrix *X, Matrix *W, const char *method, QMethodInput params);
 extern void cleanup(EMContext *ctx);
 
-void init_EMBuffers(EMBuffers *buf, int B, int G, int Cminus1, int A)
+static void init_EMBuffers(EMBuffers *buf, int B, int G, int C, const Matrix *V, const Matrix *T, bool reverse)
 {
     buf->B = B;
     buf->G = G;
-    buf->C = Cminus1 + 1;
-    buf->A = A;
-    buf->D = Cminus1 * A + G * Cminus1;
+    buf->C = C;
+    buf->Av = V->cols;
+    buf->At = T == NULL ? 0 : T->cols;
+    buf->dim_phi = G + buf->Av + G * buf->At;
+    buf->D = buf->dim_phi * (C - 1);
+    buf->nnz = 1 + buf->Av + buf->At;
+    buf->reverse = reverse;
+    buf->V = V;
+    buf->T = T;
 
-    // Preallocate probability tensor
+    // Parameters, they start at zero
+    buf->theta = (double *)Calloc(buf->D, double);
+
+    // Probability and conditional probability tensors
     buf->prob = (Matrix *)Calloc(B, Matrix);
-    for (int b = 0; b < B; ++b)
-    {
-        buf->prob[b] = createMatrix(G, buf->C);
-    }
-
-    // Preallocate S_bc
-    buf->S_bc = createMatrix(B, buf->C);
-
-    // Preallocate q_bgc
     buf->q_bgc = (Matrix *)Calloc(B, Matrix);
     for (int b = 0; b < B; ++b)
     {
-        buf->q_bgc[b] = createMatrix(G, buf->C);
+        buf->prob[b] = createMatrix(G, C);
+        buf->q_bgc[b] = createMatrix(G, C);
     }
+    buf->S_bc = createMatrix(B, C);
 
-    // Preallocate VxA
-    buf->VxA = createMatrix(B, Cminus1);
-
-    // Gradients and Hessian
-
-    buf->grad_beta = createMatrix(Cminus1, A);
-    buf->grad_alpha = createMatrix(G, Cminus1);
+    // Gradient, Hessian and Newton step
     buf->H = createMatrix(buf->D, buf->D);
-
-    // Vectors
     buf->gvec = (double *)Calloc(buf->D, double);
     buf->vvec = (double *)Calloc(buf->D, double);
+
+    // Scratch
+    buf->v_beta = (double *)Calloc(C - 1, double);
+    buf->eta = (double *)Calloc(C - 1, double);
+    buf->m_index = (int *)Calloc(buf->nnz, int);
+    buf->m_value = (double *)Calloc((size_t)(C - 1) * buf->nnz, double);
 }
 
-void free_EMBuffers(EMBuffers *buf)
+static void free_EMBuffers(EMBuffers *buf)
 {
     for (int b = 0; b < buf->B; ++b)
     {
         if (buf->prob != NULL)
             freeMatrix(&buf->prob[b]);
-        if (buf->q_bgc != NULL)
-            freeMatrix(&buf->q_bgc[b]);
+        freeMatrix(&buf->q_bgc[b]);
     }
-    Free(buf->prob);
+    if (buf->prob != NULL)
+        Free(buf->prob);
     Free(buf->q_bgc);
-
-    freeMatrix(&buf->VxA);
     freeMatrix(&buf->S_bc);
-
     freeMatrix(&buf->H);
-    freeMatrix(&buf->grad_beta);
-    freeMatrix(&buf->grad_alpha);
+    Free(buf->theta);
     Free(buf->gvec);
     Free(buf->vvec);
+    Free(buf->v_beta);
+    Free(buf->eta);
+    Free(buf->m_index);
+    Free(buf->m_value);
 }
 
 // ---- Copy helpers for returning results ----
@@ -387,115 +403,91 @@ static void adjust_q(Matrix *X, Matrix *W, EMBuffers *buf, const char *method, c
     }
 }
 
-// Calculates a B x G X C tensor with the probabilities of each district
-/*
-void getProbability(EMBuffers *buf, Matrix *V, Matrix *beta, Matrix *alpha)
+// Covariate a of the group in entry (g, c): the row in the forward direction, the column in the reverse one
+static inline double t_bga(const EMBuffers *buf, int b, int g, int c, int a)
 {
-    int B = buf->B, G = buf->G, Cminus1 = beta->rows, C = buf->C;
-
-    // ---- Generate needed matrices
-    Matrix betaTransposed = transposeMatrix(beta);
-
-    // ---- Multiply V and beta transposed
-    Matrix VxA = matrixMultiplication(V, &betaTransposed);
-
-    // ---- Exponentiate
-    for (int b = 0; b < B; b++)
-    { // --- For each district
-        for (int g = 0; g < G; g++)
-        { // --- For each group
-            double sum = 0.0;
-            for (int c = 0; c < Cminus1; c++)
-            { // --- For each candidate
-                // Obtain the exponential of the linear combination
-                double u = MATRIX_AT_PTR(alpha, g, c) + MATRIX_AT(VxA, b, c);
-                double ex = exp(u);
-                MATRIX_AT(buf->prob[b], g, c) = exp(u);
-                sum += ex;
-            }
-
-            // Base line candidate
-            MATRIX_AT(buf->prob[b], g, Cminus1) = 1;
-            sum += 1;
-
-            for (int c = 0; c < C; c++)
-            { // --- For each candidate
-                // Normalize
-                MATRIX_AT(buf->prob[b], g, c) /= sum;
-            }
-        }
-    }
-    // Free matrices
-    freeMatrix(&betaTransposed);
-    freeMatrix(&VxA);
+    return MATRIX_AT_PTR(buf->T, b + buf->B * (buf->reverse ? c : g), a);
 }
-*/
-// Compute and normalize buf->prob[b][g][c] = softmax_c( alpha[g,c] + (V\times \beta^T)[b,c] )
-// buf->C must be \beta->rows+1
-void getProbability(EMBuffers *buf,
-                    Matrix *V,           // B×A
-                    const Matrix *beta,   // (C-1)×A
-                    const Matrix *alpha) // G×(C-1)
+
+// Computes buf->prob[b][g][c] = softmax_c(alpha_gc + sum_a beta_ca v_ba + sum_a gamma_gca t_bga) at `theta`
+static void getProbability(EMBuffers *buf, const double *theta)
 {
-    int B = buf->B;
-    int G = buf->G;
-    int Cminus1 = beta->rows;
-    int C = buf->C; // = Cminus1+1
+    const int G = buf->G;
+    const int C = buf->C;
+    const int Cminus1 = C - 1;
 
-    // 1) compute V × αᵀ into the preallocated buffer
-    char transA = 'N';
-    char transB = 'T';
-    double one = 1.0, zero = 0.0;
-    BLAS_INT m = B;
-    BLAS_INT n = Cminus1;
-    BLAS_INT k = V->cols;
-    BLAS_INT lda = V->rows;
-    BLAS_INT ldb = beta->rows;
-    BLAS_INT ldc = buf->VxA.rows;
-
-    F77_CALL(dgemm)
-    (&transA, &transB, &m, &n, &k, &one, V->data, &lda, beta->data, &ldb, &zero, buf->VxA.data, &ldc FCONE FCONE);
-
-    // 2) exponentiate & normalize into buf->prob (stabilized softmax)
-    for (int b = 0; b < B; ++b)
+    for (int b = 0; b < buf->B; ++b)
     {
+        // The term of V is common to every group
+        for (int c = 0; c < Cminus1; ++c)
+        {
+            const double *beta_c = theta + c * buf->dim_phi + G;
+            double sum = 0.0;
+            for (int a = 0; a < buf->Av; ++a)
+                sum += beta_c[a] * MATRIX_AT_PTR(buf->V, b, a);
+            buf->v_beta[c] = sum;
+        }
+
         for (int g = 0; g < G; ++g)
         {
-            double max_u = 0.0; // include baseline logit = 0
+            double max_eta = 0.0; // include baseline logit = 0
             for (int c = 0; c < Cminus1; ++c)
             {
-                double u = MATRIX_AT_PTR(alpha, g, c) + MATRIX_AT(buf->VxA, b, c);
-                if (u > max_u)
-                    max_u = u;
+                const double *phi_c = theta + c * buf->dim_phi;
+                const double *gamma_gc = phi_c + G + buf->Av + g * buf->At;
+                double eta = phi_c[g] + buf->v_beta[c];
+                for (int a = 0; a < buf->At; ++a)
+                    eta += gamma_gc[a] * t_bga(buf, b, g, c, a);
+                buf->eta[c] = eta;
+                if (eta > max_eta)
+                    max_eta = eta;
             }
 
-            double sum = exp(-max_u); // baseline term
+            // Stabilized softmax, shifted by the largest logit
+            double sum = exp(-max_eta); // baseline term
             for (int c = 0; c < Cminus1; ++c)
             {
-                double u = MATRIX_AT_PTR(alpha, g, c) + MATRIX_AT(buf->VxA, b, c);
-                double ex = exp(u - max_u);
+                const double ex = exp(buf->eta[c] - max_eta);
                 MATRIX_AT(buf->prob[b], g, c) = ex;
                 sum += ex;
             }
-            MATRIX_AT(buf->prob[b], g, Cminus1) = exp(-max_u);
+            MATRIX_AT(buf->prob[b], g, Cminus1) = exp(-max_eta);
 
-            // normalize all C entries
+            // normalize all of C entries
             for (int c = 0; c < C; ++c)
-            {
                 MATRIX_AT(buf->prob[b], g, c) /= sum;
-            }
         }
     }
 }
 
-static void E_step_mvn(Matrix *X, Matrix *W, Matrix *V, EMBuffers *buf, bool use_cdf,
-                       QMethodInput *q_params, double *log_likelihood)
+// Non-zero entries of m_bg = (e_g, v_b, e_g (x) t_bg): their positions in phi_c and, for column c, their values
+// Recall that m_bg is the matrix with all of the parameters
+static void m_bg_entries(const EMBuffers *buf, int b, int g, int c, int *index, double *value)
+{
+    int k = 0;
+    index[k] = g;
+    value[k] = 1.0;
+    ++k;
+    for (int a = 0; a < buf->Av; ++a, ++k)
+    {
+        index[k] = buf->G + a;
+        value[k] = MATRIX_AT_PTR(buf->V, b, a);
+    }
+    for (int a = 0; a < buf->At; ++a, ++k)
+    {
+        index[k] = buf->G + buf->Av + g * buf->At + a;
+        value[k] = t_bga(buf, b, g, c, a);
+    }
+}
+
+static void E_step_mvn(Matrix *X, Matrix *W, EMBuffers *buf, bool use_cdf, QMethodInput *q_params,
+                       double *log_likelihood)
 {
     const int B = buf->B;
     const int G = buf->G;
     const int C = buf->C;
 
-    getProbability(buf, V, &buf->beta, &buf->alpha);
+    getProbability(buf, buf->theta);
 
     Matrix X_ctx = createMatrix(C, B);
     for (int b = 0; b < B; ++b)
@@ -555,25 +547,25 @@ static void E_step_mvn(Matrix *X, Matrix *W, Matrix *V, EMBuffers *buf, bool use
     Free(q_flat);
 }
 
-void E_step(Matrix *X, Matrix *W, Matrix *V, EMBuffers *buf, const char *q_method, QMethodInput *q_params,
-            EMContext *exact_ctx, double *log_likelihood)
+static void E_step(Matrix *X, Matrix *W, EMBuffers *buf, const char *q_method, QMethodInput *q_params,
+                   EMContext *exact_ctx, double *log_likelihood)
 {
 
     int B = buf->B, G = buf->G, C = buf->C;
 
     if (q_method != NULL && strcmp(q_method, "mvn_pdf") == 0)
     {
-        E_step_mvn(X, W, V, buf, false, q_params, log_likelihood);
+        E_step_mvn(X, W, buf, false, q_params, log_likelihood);
         return;
     }
     if (q_method != NULL && strcmp(q_method, "mvn_cdf") == 0)
     {
-        E_step_mvn(X, W, V, buf, true, q_params, log_likelihood);
+        E_step_mvn(X, W, buf, true, q_params, log_likelihood);
         return;
     }
 
     // ---- Get the probabilities
-    getProbability(buf, V, &buf->beta, &buf->alpha);
+    getProbability(buf, buf->theta);
 
     if (q_method != NULL && strcmp(q_method, "exact") == 0)
     {
@@ -630,154 +622,77 @@ void E_step(Matrix *X, Matrix *W, Matrix *V, EMBuffers *buf, const char *q_metho
     }
 }
 
-double objective_function(Matrix *W, Matrix *V, EMBuffers *buf, const Matrix *beta_eval, const Matrix *alpha_eval,
-                          const bool prob_valid)
+// Minus the expected log-likelihood, up to a constant. buf->prob must be up to date.
+static double objective_function(const Matrix *W, const EMBuffers *buf)
 {
-
-    int B = buf->B, G = buf->G, C = buf->C;
-
     double loss = 0.0;
-
-    // --- Get probabilities
-    if (!prob_valid)
-        getProbability(buf, V, beta_eval, alpha_eval);
-
-    // --- Get the dot product
-    for (int b = 0; b < B; b++)
+    for (int b = 0; b < buf->B; b++)
     { // --- For each ballot box
-        for (int g = 0; g < G; g++)
+        for (int g = 0; g < buf->G; g++)
         { // --- For each group
-            // Must be a continuos pointer, hence, the macro can't be used
             double dot = 0.0;
-            for (int c = 0; c < C; c++)
-            {
-                double q = MATRIX_AT(buf->q_bgc[b], g, c);
-                double p = MATRIX_AT(buf->prob[b], g, c);
-                dot += q * log(fmax(p, 1e-12));
-            }
-            loss -= MATRIX_AT_PTR(W, b, g) * dot; // Check if it is to sum or to substract
+            for (int c = 0; c < buf->C; c++)
+                dot += MATRIX_AT(buf->q_bgc[b], g, c) * log(fmax(MATRIX_AT(buf->prob[b], g, c), 1e-12));
+            loss -= MATRIX_AT_PTR(W, b, g) * dot;
         }
     }
     return loss;
 }
 
-void compute_gradients(const Matrix *W, Matrix *V, EMBuffers *buf, const Matrix *beta_eval, const Matrix *alpha_eval,
-                       const bool prob_valid)
+// Gradient of the expected log-likelihood: the block of phi_c is sum_bg w_bg (q_bgc - p_bgc) m_bg. buf->prob must be
+// up to date.
+static void compute_gradient(const Matrix *W, EMBuffers *buf)
 {
+    const int Cminus1 = buf->C - 1;
+    memset(buf->gvec, 0, (size_t)buf->D * sizeof(double));
 
-    int B = buf->B, G = buf->G, Cminus1 = buf->C - 1, A = buf->A;
-
-    // --- Get probabilities
-    if (!prob_valid)
-        getProbability(buf, V, beta_eval, alpha_eval);
-
-    for (int g = 0; g < G; g++)
+    for (int b = 0; b < buf->B; b++)
     {
-        for (int c = 0; c < Cminus1; c++)
+        for (int g = 0; g < buf->G; g++)
         {
-            double sum1 = 0;
-            double sum2 = 0;
-            for (int b = 0; b < B; b++)
+            const double w = MATRIX_AT_PTR(W, b, g);
+            for (int c = 0; c < Cminus1; c++)
             {
-                double w = MATRIX_AT_PTR(W, b, g);
-                sum1 += w * MATRIX_AT(buf->q_bgc[b], g, c);
-                sum2 += w * MATRIX_AT(buf->prob[b], g, c);
+                const double residual = w * (MATRIX_AT(buf->q_bgc[b], g, c) - MATRIX_AT(buf->prob[b], g, c));
+                double *block = buf->gvec + c * buf->dim_phi;
+                m_bg_entries(buf, b, g, c, buf->m_index, buf->m_value);
+                for (int k = 0; k < buf->nnz; ++k)
+                    block[buf->m_index[k]] += residual * buf->m_value[k];
             }
-            MATRIX_AT(buf->grad_alpha, g, c) = sum1 - sum2;
-        }
-    }
-
-    for (int c = 0; c < Cminus1; c++)
-    {
-        for (int a = 0; a < A; a++)
-        {
-            double sum1 = 0;
-            double sum2 = 0;
-            for (int b = 0; b < B; b++)
-            {
-                for (int g = 0; g < G; g++)
-                {
-                    double w = MATRIX_AT_PTR(W, b, g);
-                    double q = MATRIX_AT(buf->q_bgc[b], g, c);
-                    double v = MATRIX_AT_PTR(V, b, a);
-                    double p = MATRIX_AT(buf->prob[b], g, c);
-                    sum1 += w * q * v;
-                    sum2 += w * p * v;
-                }
-            }
-            MATRIX_AT(buf->grad_beta, c, a) = sum1 - sum2;
         }
     }
 }
 
-void compute_hessian(const Matrix *W, // B \times G
-                     Matrix *V,       // B \times A
-                     EMBuffers *buf,
-                     const Matrix *beta_eval,  // (C-1) \times A
-                     const Matrix *alpha_eval, // G \times (C-1)
-                     const bool prob_valid)
+// Minus the Hessian: the block (c, c') is sum_bg w_bg p_bgc (1{c = c'} - p_bgc') m_bg m_bg'. buf->prob must be up to
+// date. In the reverse direction m_bg differs across columns, so each column keeps its own values.
+static void compute_hessian(const Matrix *W, EMBuffers *buf)
 {
+    const int Cminus1 = buf->C - 1;
+    const int nnz = buf->nnz;
+    memset(buf->H.data, 0, (size_t)buf->D * buf->D * sizeof(double));
 
-    int B = buf->B, G = buf->G, Cm = buf->C - 1, A = buf->A, D = buf->D;
-    int d_beta = Cm * A;
-    int d_alpha = G * Cm;
-    /* 1) zero out the entire Hessian */
-    memset(buf->H.data, 0, D * D * sizeof(double));
-
-    /* 2) compute p_bgc once */
-    if (!prob_valid)
-        getProbability(buf, V, beta_eval, alpha_eval);
-
-    size_t n_iters = (size_t)B * G * Cm * Cm;
-    // #ifdef _OPENMP
-    // #pragma omp parallel for collapse(4) if (n_iters > 500) schedule(static)
-    // #endif
-    for (int b = 0; b < B; b++)
+    for (int b = 0; b < buf->B; b++)
     {
-        for (int g = 0; g < G; g++)
+        for (int g = 0; g < buf->G; g++)
         {
-            double w = MATRIX_AT_PTR(W, b, g);
+            const double w = MATRIX_AT_PTR(W, b, g);
+            for (int c = 0; c < Cminus1; c++)
+                m_bg_entries(buf, b, g, c, buf->m_index, buf->m_value + c * nnz);
 
-            for (int ci = 0; ci < Cm; ci++)
+            for (int ci = 0; ci < Cminus1; ci++)
             {
-                double p_ci = MATRIX_AT(buf->prob[b], g, ci);
-
-                for (int cj = 0; cj < Cm; cj++)
+                const double p_ci = MATRIX_AT(buf->prob[b], g, ci);
+                const double *m_ci = buf->m_value + ci * nnz;
+                for (int cj = 0; cj < Cminus1; cj++)
                 {
-                    double p_cj = MATRIX_AT(buf->prob[b], g, cj);
-                    // negative of second‐derivative of log‑prob
-                    double base = p_ci * p_cj + (ci == cj ? -p_ci : 0.0);
-                    double factor = -w * base;
-
-                    // beta–beta block
-                    for (int ai = 0; ai < A; ai++)
+                    const double p_cj = MATRIX_AT(buf->prob[b], g, cj);
+                    const double *m_cj = buf->m_value + cj * nnz;
+                    const double factor = w * p_ci * ((ci == cj ? 1.0 : 0.0) - p_cj);
+                    for (int l = 0; l < nnz; l++)
                     {
-                        double v_ai = MATRIX_AT_PTR(V, b, ai);
-                        int row_beta = ai * Cm + ci;
-                        for (int aj = 0; aj < A; aj++)
-                        {
-                            double v_aj = MATRIX_AT_PTR(V, b, aj);
-                            int col_beta = aj * Cm + cj;
-                            MATRIX_AT(buf->H, row_beta, col_beta) += v_ai * v_aj * factor;
-                        }
-                    }
-
-                    // beta–alpha and alpha–beta blocks
-                    for (int ai = 0; ai < A; ai++)
-                    {
-                        double v_ai = MATRIX_AT_PTR(V, b, ai);
-                        int row_beta = ai * Cm + ci;
-                        int col_alpha = d_beta + g * Cm + cj;
-                        double upd = v_ai * factor;
-                        MATRIX_AT(buf->H, row_beta, col_alpha) += upd;
-                        MATRIX_AT(buf->H, col_alpha, row_beta) += upd;
-                    }
-
-                    // alpha–alpha block
-                    {
-                        int row_alpha = d_beta + g * Cm + ci;
-                        int col_alpha = d_beta + g * Cm + cj;
-                        MATRIX_AT(buf->H, row_alpha, col_alpha) += factor;
+                        const int col = cj * buf->dim_phi + buf->m_index[l];
+                        for (int k = 0; k < nnz; k++)
+                            MATRIX_AT(buf->H, ci * buf->dim_phi + buf->m_index[k], col) += factor * m_ci[k] * m_cj[l];
                     }
                 }
             }
@@ -785,216 +700,89 @@ void compute_hessian(const Matrix *W, // B \times G
     }
 }
 
-// ----- HELPER FUNCTION ----- //
-// Packs grad_beta (C–1 x A, column‐major) followed by grad_alpha (G x C–1, row‐major)
-// into the flat vector g[0..D-1] to match the Hessian indexing.
-static void pack_gradients(EMBuffers *buf)
+// Damped Newton method with an Armijo line search. It starts at buf->theta, which receives the result.
+static void Newton_damped(const Matrix *W, EMBuffers *buf, double tol, int max_iter, double armijo,
+                          double backtracking)
 {
-    int Cminus1 = buf->grad_beta.rows;
-    int A = buf->grad_beta.cols;
-    int G = buf->grad_alpha.rows;
-    int idx = 0;
+    const int D = buf->D;
+    double *theta = (double *)Calloc(D, double);
+    double *theta_trial = (double *)Calloc(D, double);
+    memcpy(theta, buf->theta, (size_t)D * sizeof(double));
 
-    // \beta block
-    for (int a = 0; a < A; a++)
-    { // --- For each attribute
-        for (int c = 0; c < Cminus1; c++)
-        { // --- For each candidate
-            buf->gvec[idx++] = MATRIX_AT(buf->grad_beta, c, a);
-        }
-    }
-
-    // \alpha block (g-major / row-major)
-    for (int gi = 0; gi < G; gi++)
-    { // --- For each group
-        for (int c = 0; c < Cminus1; c++)
-        { // --- For each candidate
-            buf->gvec[idx++] = MATRIX_AT(buf->grad_alpha, gi, c);
-        }
-    }
-}
-
-// Unpacks a flat D‐vector v[] back into two matrices, in the same order.
-static void unpack_step(EMBuffers *buf)
-{
-    int Cminus1 = buf->grad_beta.rows;
-    int A = buf->grad_beta.cols;
-    int G = buf->grad_alpha.rows;
-    int idx = 0;
-
-    // \beta block
-    for (int a = 0; a < A; ++a)
-    { // --- For each attribute
-        for (int c = 0; c < Cminus1; ++c)
-        { // --- For each candidate
-            MATRIX_AT(buf->grad_beta, c, a) = buf->vvec[idx++];
-        }
-    }
-
-    // \alpha block (g-major / row-major)
-    for (int gi = 0; gi < G; ++gi)
-    { // --- For each group
-        for (int c = 0; c < Cminus1; ++c)
-        { // --- For each candidate
-            MATRIX_AT(buf->grad_alpha, gi, c) = buf->vvec[idx++];
-        }
-    }
-}
-
-int Newton_damped(Matrix *W, // B \times G weights
-                  Matrix *V, // B \times A covariates
-                  EMBuffers *buf, double tol, int max_iter, double alpha_bs, double beta_bs)
-{
-    int B = V->rows;
-    int A = V->cols;
-    int Cminus1 = buf->beta.rows;
-    int C = Cminus1 + 1;
-    int G = buf->alpha.rows;
-    int D = Cminus1 * A + G * Cminus1;
-
-    // ---- Clone initial parameters
-    Matrix *beta = copMatrixPtr(&buf->beta);
-    Matrix *alpha = copMatrixPtr(&buf->alpha);
-
-    // ---- Allocate temporaries
-    // double *gvec = (double *)Calloc(D, double);
-    // double *vvec = (double *)Calloc(D, double);
-    // Matrix dbeta = createMatrix(Cminus1, A);
-    // Matrix dalpha = createMatrix(G, Cminus1);
-    // Matrix H = createMatrix(D, D);
-
-    int iter;
-    for (iter = 0; iter < max_iter; iter++)
+    for (int iter = 0; iter < max_iter; iter++)
     {
-        // ---- Evaluate loss, gradient, Hessian at the current points
-        // Loss
-        getProbability(buf, V, beta, alpha);
-        double f0 = objective_function(W, V, buf, beta, alpha, true);
-
-        // Gradients
-        compute_gradients(W, V, buf, beta, alpha, true);
-        pack_gradients(buf);
-
-        // Hessian (prezero H)
-        compute_hessian(W, V, buf, beta, alpha, true);
-
-        // Hessian damping: H <- (1-eta) H + eta * max_diag * I
-        const double eta = tol;
-        double max_diag = MATRIX_AT(buf->H, 0, 0);
-        for (int i = 1; i < D; ++i)
-        {
-            max_diag = fmax(max_diag, MATRIX_AT(buf->H, i, i));
-        }
-        for (int i = 0; i < D; ++i)
-        {
-            for (int j = 0; j < D; ++j)
-            {
-                double hij = MATRIX_AT(buf->H, i, j);
-                if (i == j)
-                {
-                    MATRIX_AT(buf->H, i, j) = (1.0 - eta) * hij + eta * max_diag;
-                }
-                else
-                {
-                    MATRIX_AT(buf->H, i, j) = (1.0 - eta) * hij;
-                }
-            }
-        }
-
-        // Solve H v = -g, for approximating it with Taylor expansion
-        solve_linear_system(D, buf->H.data, buf->gvec, buf->vvec);
-        for (int i = 0; i < D; i++)
-        {
-            buf->vvec[i] = -buf->vvec[i];
-        }
-        unpack_step(buf);
+        // ---- Evaluate loss and gradient at the current point
+        getProbability(buf, theta);
+        const double f0 = objective_function(W, buf);
+        compute_gradient(W, buf);
 
         // Convergence check
         double g_inf = 0;
         for (int i = 0; i < D; i++)
-        {
             g_inf = fmax(g_inf, fabs(buf->gvec[i]));
-        }
         if (g_inf < tol)
             break;
 
+        // Hessian damping: H <- (1-eta) H + eta * max_diag * I
+        compute_hessian(W, buf);
+        const double eta = tol;
+        double max_diag = MATRIX_AT(buf->H, 0, 0);
+        for (int i = 1; i < D; ++i)
+            max_diag = fmax(max_diag, MATRIX_AT(buf->H, i, i));
+        for (int j = 0; j < D; ++j)
+        {
+            for (int i = 0; i < D; ++i)
+                MATRIX_AT(buf->H, i, j) *= 1.0 - eta;
+            MATRIX_AT(buf->H, j, j) += eta * max_diag;
+        }
+
+        // solve_linear_system() solves H v = -g, so the ascent step is -v
+        solve_linear_system(D, buf->H.data, buf->gvec, buf->vvec);
+        double gv = 0; // grad(loss) * v, gvec stores -grad(loss)
+        for (int i = 0; i < D; i++)
+        {
+            buf->vvec[i] = -buf->vvec[i];
+            gv += -buf->gvec[i] * buf->vvec[i];
+        }
+
         // Armijo backtracking line search
-        Matrix *beta_t = copMatrixPtr(beta);
-        Matrix *alpha_t = copMatrixPtr(alpha);
-        size_t beta_elems = beta->rows * beta->cols;
-        size_t alpha_elems = alpha->rows * alpha->cols;
-        BLAS_INT inc = 1;
-        BLAS_INT beta_n = (BLAS_INT)beta_elems;
-        BLAS_INT alpha_n = (BLAS_INT)alpha_elems;
         double t = 1.0; // We start with t = 1
         const double t_min = 1e-10;
-        // compute grad(loss) * v (gvec stores -grad(loss))
-        double gv = 0;
-        for (int i = 0; i < D; i++)
-            gv += -buf->gvec[i] * buf->vvec[i];
-
         while (1)
         {
-            // Trial parameters
-            F77_CALL(dcopy)(&beta_n, beta->data, &inc, beta_t->data, &inc);
-            F77_CALL(daxpy)(&beta_n, &t, buf->grad_beta.data, &inc, beta_t->data, &inc);
-            F77_CALL(dcopy)(&alpha_n, alpha->data, &inc, alpha_t->data, &inc);
-            F77_CALL(daxpy)(&alpha_n, &t, buf->grad_alpha.data, &inc, alpha_t->data, &inc);
-
-            double f_trial = objective_function(W, V, buf, beta_t, alpha_t, false);
-            if (f_trial <= f0 + alpha_bs * t * gv)
-            {
+            for (int i = 0; i < D; i++)
+                theta_trial[i] = theta[i] + t * buf->vvec[i];
+            getProbability(buf, theta_trial);
+            if (objective_function(W, buf) <= f0 + armijo * t * gv)
                 break;
-            }
-            t *= beta_bs;
+            t *= backtracking;
             if (t < t_min)
                 break;
         }
         if (t < t_min)
             t = t_min;
-        freeMatrix(beta_t);
-        freeMatrix(alpha_t);
 
-        // Update parameters. i.e, alpha and beta
-        for (int i = 0; i < Cminus1; i++)
-            for (int j = 0; j < A; j++)
-                MATRIX_AT_PTR(beta, i, j) += t * MATRIX_AT(buf->grad_beta, i, j);
-        for (int i = 0; i < G; i++)
-            for (int j = 0; j < Cminus1; j++)
-                MATRIX_AT_PTR(alpha, i, j) += t * MATRIX_AT(buf->grad_alpha, i, j);
-
+        for (int i = 0; i < D; i++)
+            theta[i] += t * buf->vvec[i];
     } // --- Newton iteration finishes
 
-    // Copy results out
-    size_t beta_elems = beta->rows * beta->cols;
-    size_t beta_bytes = beta_elems * sizeof(double);
-    memcpy(buf->beta.data, beta->data, beta_bytes);
-
-    size_t alpha_elems = alpha->rows * alpha->cols;
-    size_t alpha_bytes = alpha_elems * sizeof(double);
-    memcpy(buf->alpha.data, alpha->data, alpha_bytes);
-
-    // Cleanup
-    freeMatrix(beta);
-    freeMatrix(alpha);
-
-    return iter + 1;
+    memcpy(buf->theta, theta, (size_t)D * sizeof(double));
+    Free(theta);
+    Free(theta_trial);
 }
 
 static double compute_ll_multinomial_log(const Matrix *X, // BxC
                                          const Matrix *W, // BxG
-                                         Matrix *V,       // BxA
                                          EMBuffers *buf)
 {
     int B = X->rows;
     int C = X->cols;
-    int A = V->cols;
     int G = W->cols;
 
     double total_ll = 0.0;
     const double log_eps = log(1e-12);
 
-    getProbability(buf, V, &buf->beta, &buf->alpha);
+    getProbability(buf, buf->theta);
 
     for (int b = 0; b < B; ++b)
     {
@@ -1016,7 +804,7 @@ static double compute_ll_multinomial_log(const Matrix *X, // BxC
         }
         total_ll += lgamma(xb + 1.0);
 
-        // data term \sum x_bc \cdot log(p_bc), computed in log-space
+        // data term sum x_bc cdot log(p_bc), computed in log-space
         for (int c = 0; c < C; ++c)
         {
             double max_log = -INFINITY;
@@ -1059,26 +847,21 @@ static double compute_ll_multinomial_log(const Matrix *X, // BxC
     return total_ll;
 }
 
-static double compute_ll_parametric(const char *q_method, Matrix *X, Matrix *W, Matrix *V, EMBuffers *buf,
-                                    EMContext *exact_ctx, QMethodInput *q_params)
+static double compute_ll_parametric(const char *q_method, Matrix *X, Matrix *W, EMBuffers *buf, EMContext *exact_ctx,
+                                    QMethodInput *q_params)
 {
     if (q_method != NULL && strcmp(q_method, "mult") != 0)
     {
         double ll = 0.0;
-        E_step(X, W, V, buf, q_method, q_params, exact_ctx, &ll);
+        E_step(X, W, buf, q_method, q_params, exact_ctx, &ll);
         return ll;
     }
-    return compute_ll_multinomial_log(X, W, V, buf);
+    return compute_ll_multinomial_log(X, W, buf);
 }
 
-void M_step(Matrix *X, Matrix *W, Matrix *V, EMBuffers *buf, const double tol, const int maxnewton, const bool verbose)
+static void M_step(const Matrix *W, EMBuffers *buf, const double tol, const int maxnewton)
 {
-    int newton_iterations = Newton_damped(W, V, buf, tol, maxnewton, 0.5, 0.5);
-
-    // if (verbose)
-    // {
-    //     Rprintf("The newton algorithm was made in %d iterations\n", newton_iterations - 1);
-    // }
+    Newton_damped(W, buf, tol, maxnewton, 0.5, 0.5);
 }
 
 static void average_expected_outcomes_update_q(const Matrix *X, const Matrix *W, EMBuffers *forward, EMBuffers *reverse)
@@ -1191,23 +974,21 @@ static void apply_joint_kl_or_lp(Matrix *X, Matrix *W, EMBuffers *forward, EMBuf
     }
 }
 
-Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, Matrix *beta, const int maxiter,
+Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int maxiter,
                      const double maxtime, const double ll_threshold, const double param_threshold,
                      const char *parametric_convergence, const int maxnewton, const bool verbose,
                      double *out_elapsed, int *total_iterations, double *logLikelihood, Matrix **out_q,
                      Matrix **out_expected, const char *adjust_prob_cond_method, bool adjust_prob_cond_every,
-                     const char *q_method, QMethodInput *q_params)
+                     const char *q_method, QMethodInput *q_params, bool reverse)
 {
-    int B = V->rows;
-    int A = V->cols;
-    int Cm = beta->rows;
-    int G = alpha->rows;
+    int B = X->rows;
+    int C = X->cols;
+    int G = W->cols;
 
     // Initialize buffers
     EMBuffers buf;
-    init_EMBuffers(&buf, B, G, Cm, A);
-    buf.beta = copMatrix(beta);
-    buf.alpha = copMatrix(alpha);
+    init_EMBuffers(&buf, B, G, C, V, T, reverse);
+    memcpy(buf.theta, theta->data, (size_t)buf.D * sizeof(double));
     Matrix X_exact = (Matrix){0};
     EMContext *exact_ctx = NULL;
     if (q_method != NULL && strcmp(q_method, "exact") == 0)
@@ -1238,13 +1019,13 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, Matrix *bet
     {
         *total_iterations += 1;
         tol = 1.0 / (iter + 1);
-        E_step(X, W, V, &buf, q_method, q_params, exact_ctx, NULL);
+        E_step(X, W, &buf, q_method, q_params, exact_ctx, NULL);
         if (use_probability_convergence)
             copy_matrix_array(old_prob, buf.prob, B);
         if (adjust_prob_cond_every)
             adjust_q(X, W, &buf, adjust_prob_cond_method, &norm, scale_factors);
-        M_step(X, W, V, &buf, tol, maxnewton, verbose);
-        new_ll = compute_ll_parametric(q_method, X, W, V, &buf, exact_ctx, q_params);
+        M_step(W, &buf, tol, maxnewton);
+        new_ll = compute_ll_parametric(q_method, X, W, &buf, exact_ctx, q_params);
 
         // Check if the user want to interrupt the process
         if (iter % 5 == 0)
@@ -1282,14 +1063,14 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, Matrix *bet
     }
     // Closing of the algorithm.
     // Final E-step, one adjustment of q, and the M-step.
-    E_step(X, W, V, &buf, q_method, q_params, exact_ctx, NULL);
+    E_step(X, W, &buf, q_method, q_params, exact_ctx, NULL);
     if (use_adjustment)
     {
         adjust_q(X, W, &buf, adjust_prob_cond_method, &norm, scale_factors);
-        M_step(X, W, V, &buf, tol, maxnewton, verbose);
+        M_step(W, &buf, tol, maxnewton);
     }
     // Newton may leave the probabilities of a trial step in the buffer
-    getProbability(&buf, V, &buf.beta, &buf.alpha);
+    getProbability(&buf, buf.theta);
 
     if (out_q != NULL)
     {
@@ -1307,7 +1088,7 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, Matrix *bet
     // The log-likelihood belongs to the returned parameters. It goes after copying q because it may run an E-step,
     // which overwrites it. Without an adjustment, the last iteration already evaluated these parameters.
     if (use_adjustment)
-        new_ll = compute_ll_parametric(q_method, X, W, V, &buf, exact_ctx, q_params);
+        new_ll = compute_ll_parametric(q_method, X, W, &buf, exact_ctx, q_params);
 
     clock_gettime(CLOCK_MONOTONIC_RAW, &t1);
 
@@ -1317,10 +1098,7 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, Matrix *bet
     *out_elapsed = sec + nsec;
     *logLikelihood = new_ll;
 
-    size_t nb = buf.beta.rows * buf.beta.cols;
-    memcpy(beta->data, buf.beta.data, nb * sizeof(double));
-    size_t na = buf.alpha.rows * buf.alpha.cols;
-    memcpy(alpha->data, buf.alpha.data, na * sizeof(double));
+    memcpy(theta->data, buf.theta, (size_t)buf.D * sizeof(double));
     Matrix *finalProb = buf.prob;
     // detach buf.prob so we don't free it:
     buf.prob = NULL;
@@ -1335,35 +1113,28 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, Matrix *bet
     if (X_exact.data != NULL)
         freeMatrix(&X_exact);
 
-    // Matrix *finalProbability = getProbability(V, alpha, beta);
     return finalProb; // Return the final probabilities
 }
 
-Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, Matrix *beta, const int maxiter,
+Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int maxiter,
                                const double maxtime, const double ll_threshold, const double param_threshold,
                                const char *parametric_convergence, const int maxnewton, const bool verbose,
                                double *out_elapsed, int *total_iterations, double *logLikelihood, Matrix **out_q,
                                Matrix **out_expected, const char *adjust_prob_cond_method, bool adjust_prob_cond_every,
                                const char *q_method, QMethodInput *q_params)
 {
-    int B = V->rows;
-    int A = V->cols;
+    int B = X->rows;
     int C = X->cols;
     int G = W->cols;
-    int Cm = C - 1;
-    int Gm = G - 1;
 
     if (C < 2 || G < 2)
         error("Parametric symmetric EM requires at least two candidates and two groups.");
 
     EMBuffers forward;
     EMBuffers reverse;
-    init_EMBuffers(&forward, B, G, Cm, A);
-    init_EMBuffers(&reverse, B, C, Gm, A);
-    forward.beta = copMatrix(beta);
-    forward.alpha = copMatrix(alpha);
-    reverse.beta = createMatrix(Gm, A);
-    reverse.alpha = createMatrix(C, Gm);
+    init_EMBuffers(&forward, B, G, C, V, T, false);
+    init_EMBuffers(&reverse, B, C, G, V, T, true);
+    memcpy(forward.theta, theta->data, (size_t)forward.D * sizeof(double));
     Matrix X_exact_forward = (Matrix){0};
     Matrix X_exact_reverse = (Matrix){0};
     EMContext *exact_forward = NULL;
@@ -1394,8 +1165,8 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, M
         *total_iterations += 1;
         tol = 1.0 / (iter + 1);
 
-        E_step(X, W, V, &forward, q_method, q_params, exact_forward, NULL);
-        E_step(W, X, V, &reverse, q_method, q_params, exact_reverse, NULL);
+        E_step(X, W, &forward, q_method, q_params, exact_forward, NULL);
+        E_step(W, X, &reverse, q_method, q_params, exact_reverse, NULL);
         if (use_probability_convergence)
         {
             copy_matrix_array(old_prob_forward, forward.prob, B);
@@ -1409,11 +1180,11 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, M
 
         average_expected_outcomes_update_q(X, W, &forward, &reverse);
 
-        M_step(X, W, V, &forward, tol, maxnewton, verbose);
-        M_step(W, X, V, &reverse, tol, maxnewton, verbose);
+        M_step(W, &forward, tol, maxnewton);
+        M_step(X, &reverse, tol, maxnewton);
 
-        new_ll_forward = compute_ll_parametric(q_method, X, W, V, &forward, exact_forward, q_params);
-        new_ll_reverse = compute_ll_parametric(q_method, W, X, V, &reverse, exact_reverse, q_params);
+        new_ll_forward = compute_ll_parametric(q_method, X, W, &forward, exact_forward, q_params);
+        new_ll_reverse = compute_ll_parametric(q_method, W, X, &reverse, exact_reverse, q_params);
 
         if (iter % 5 == 0)
             R_CheckUserInterrupt();
@@ -1457,17 +1228,17 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, M
     }
 
     // Same closing as EM_Algorithm(), with one E-step per direction and one joint adjustment
-    E_step(X, W, V, &forward, q_method, q_params, exact_forward, NULL);
-    E_step(W, X, V, &reverse, q_method, q_params, exact_reverse, NULL);
+    E_step(X, W, &forward, q_method, q_params, exact_forward, NULL);
+    E_step(W, X, &reverse, q_method, q_params, exact_reverse, NULL);
     if (use_kl || use_project_lp)
         apply_joint_kl_or_lp(X, W, &forward, &reverse);
     average_expected_outcomes_update_q(X, W, &forward, &reverse);
     if (use_lp)
         apply_joint_or_separate_lp(X, W, &forward, &reverse);
 
-    M_step(X, W, V, &forward, tol, maxnewton, verbose);
-    M_step(W, X, V, &reverse, tol, maxnewton, verbose);
-    getProbability(&forward, V, &forward.beta, &forward.alpha);
+    M_step(W, &forward, tol, maxnewton);
+    M_step(X, &reverse, tol, maxnewton);
+    getProbability(&forward, forward.theta);
 
     if (out_q != NULL)
     {
@@ -1483,8 +1254,8 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, M
     }
 
     // As in EM_Algorithm(), evaluated at the returned parameters once q has been copied
-    new_ll_forward = compute_ll_parametric(q_method, X, W, V, &forward, exact_forward, q_params);
-    new_ll_reverse = compute_ll_parametric(q_method, W, X, V, &reverse, exact_reverse, q_params);
+    new_ll_forward = compute_ll_parametric(q_method, X, W, &forward, exact_forward, q_params);
+    new_ll_reverse = compute_ll_parametric(q_method, W, X, &reverse, exact_reverse, q_params);
 
     clock_gettime(CLOCK_MONOTONIC_RAW, &t1);
 
@@ -1493,18 +1264,11 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, M
     *out_elapsed = sec + nsec;
     *logLikelihood = 0.5 * (new_ll_forward + new_ll_reverse);
 
-    size_t nb = forward.beta.rows * forward.beta.cols;
-    memcpy(beta->data, forward.beta.data, nb * sizeof(double));
-    size_t na = forward.alpha.rows * forward.alpha.cols;
-    memcpy(alpha->data, forward.alpha.data, na * sizeof(double));
+    memcpy(theta->data, forward.theta, (size_t)forward.D * sizeof(double));
 
     Matrix *finalProb = forward.prob;
     forward.prob = NULL;
 
-    freeMatrix(&forward.beta);
-    freeMatrix(&forward.alpha);
-    freeMatrix(&reverse.beta);
-    freeMatrix(&reverse.alpha);
     free_EMBuffers(&forward);
     free_EMBuffers(&reverse);
     free_matrix_array(old_prob_forward, B);

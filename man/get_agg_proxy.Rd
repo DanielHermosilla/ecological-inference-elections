@@ -26,7 +26,7 @@ get_agg_proxy(
 
 \item{W}{A \verb{(b x g)} matrix representing group votes per ballot box.}
 
-\item{json_path}{A path to a JSON file containing \code{X}, \code{W} (and optionally \code{V}) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.}
+\item{json_path}{A path to a JSON file containing \code{X}, \code{W} (and optionally \code{V} and \code{T}) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.}
 
 \item{sd_statistic}{String indicates the statistic for the standard deviation \verb{(g x c)} matrix for the stopping condition, i.e., the algorithm stops when the statistic is below the threshold. It can take the value \code{maximum}, in which case computes the maximum over the standard deviation matrix, or \code{average}, in which case computes the average.}
 

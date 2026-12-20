@@ -10,15 +10,21 @@ extern "C"
 #include "globals.h"
 #include "utils_matrix.h"
 
-    Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, Matrix *beta, const int maxiter,
+    /*
+     * EM algorithm of the parametric model. `theta` is a column vector with the starting parameters, in the order
+     * described in parametric_main.c, and it receives the estimates. V may have zero columns. T stores t_bga in row
+     * b + B * g and column a, or is NULL. With `reverse`, X and W are already swapped and T is indexed by the columns
+     * of X.
+     */
+    Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int maxiter,
                          const double maxtime, const double ll_threshold, const double param_threshold,
                          const char *parametric_convergence, const int maxnewton, const bool verbose,
                          double *out_elapsed, int *total_iterations, double *logLikelihood,
                          Matrix **out_q, Matrix **out_expected,
                          const char *adjust_prob_cond_method, bool adjust_prob_cond_every,
-                         const char *q_method, QMethodInput *q_params);
+                         const char *q_method, QMethodInput *q_params, bool reverse);
 
-    Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *alpha, Matrix *beta, const int maxiter,
+    Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int maxiter,
                                    const double maxtime, const double ll_threshold, const double param_threshold,
                                    const char *parametric_convergence, const int maxnewton, const bool verbose,
                                    double *out_elapsed, int *total_iterations,

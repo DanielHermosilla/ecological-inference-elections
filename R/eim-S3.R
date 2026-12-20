@@ -19,7 +19,7 @@
 print.eim <- function(x, ...) {
     object <- x
     cat("eim ecological inference model\n")
-    is_parametric <- !is.null(object$V)
+    is_parametric <- .is_parametric(object)
 
     # Determine if truncation is needed
     truncated_X <- (nrow(object$X) > 5)
@@ -44,10 +44,15 @@ print.eim <- function(x, ...) {
     }
 
     if (is_parametric) {
-        cat("Attribute matrix (V) [b x a]:\n")
-        print(object$V[1:min(5, nrow(object$V)), , drop = FALSE]) # nolint
-        truncated_V <- (nrow(object$V) > 5)
-        if (truncated_V) cat(".\n.\n.\n") else cat("\n")
+        if (!is.null(object$V)) {
+            cat("Attribute matrix (V) [b x a]:\n")
+            print(object$V[1:min(5, nrow(object$V)), , drop = FALSE]) # nolint
+            truncated_V <- (nrow(object$V) > 5)
+            if (truncated_V) cat(".\n.\n.\n") else cat("\n")
+        }
+        if (!is.null(object[["T"]])) {
+            cat("Attributes per group (T) [b x g x a]: ", paste(dim(object[["T"]]), collapse = " x "), "\n\n", sep = "")
+        }
 
         if (!is.null(object$alpha)) {
             cat("Estimated alpha parameters [g x (c-1)]:\n")
@@ -59,6 +64,11 @@ print.eim <- function(x, ...) {
             print(object$beta, drop = FALSE)
             cat("\n")
         }
+        if (!is.null(object$gamma)) {
+            cat("Estimated gamma parameters [g x (c-1) x a]:\n")
+            print(object$gamma, drop = FALSE)
+            cat("\n")
+        }
         if (!is.null(object$sd_alpha)) {
             cat("Standard deviation for alpha [g x (c-1)]:\n")
             print(object$sd_alpha, drop = FALSE)
@@ -67,6 +77,11 @@ print.eim <- function(x, ...) {
         if (!is.null(object$sd_beta)) {
             cat("Standard deviation for beta [(c-1) x a]:\n")
             print(object$sd_beta, drop = FALSE)
+            cat("\n")
+        }
+        if (!is.null(object$sd_gamma)) {
+            cat("Standard deviation for gamma [g x (c-1) x a]:\n")
+            print(object$sd_gamma, drop = FALSE)
             cat("\n")
         }
         # if (!is.null(object$prob)) {
@@ -140,6 +155,9 @@ summary.eim <- function(object, ...) {
     if (!is.null(object$V)) {
         object_core_attr$attributes <- ncol(object$V)
     }
+    if (!is.null(object[["T"]])) {
+        object_core_attr$group_attributes <- dim(object[["T"]])[3]
+    }
 
     # A list with attributes to display if the EM is computed.
     if (!is.null(object$method)) {
@@ -161,6 +179,9 @@ summary.eim <- function(object, ...) {
     if (!is.null(object$beta)) {
         object_run_em_attr$beta <- object$beta
     }
+    if (!is.null(object$gamma)) {
+        object_run_em_attr$gamma <- object$gamma
+    }
 
     # Display sd if the bootstrapping method has been called.
     if (!is.null(object$sd)) {
@@ -174,6 +195,9 @@ summary.eim <- function(object, ...) {
     }
     if (!is.null(object$sd_beta)) {
         object_run_em_attr$sd_beta <- object$sd_beta
+    }
+    if (!is.null(object$sd_gamma)) {
+        object_run_em_attr$sd_gamma <- object$sd_gamma
     }
 
     final_list <- c(object_core_attr, object_run_em_attr)

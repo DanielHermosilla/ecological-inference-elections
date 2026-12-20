@@ -10,17 +10,19 @@ library(jsonlite)
 #'
 #' @param W A `(b x g)` matrix representing group votes per ballot box.
 #'
-#' @param V Optional `(b x a)` matrix with the attributes for each ballot box. This is only used for parametric models.
+#' @param V Optional `(b x a)` matrix with the attributes for each ballot box. Each one has a single effect, common to all groups. This is only used for parametric models.
 #'
-#' @param json_path A path to a JSON file containing `X`, `W` (and optionally `V`) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.
+#' @param json_path A path to a JSON file containing `X`, `W` (and optionally `V` and `T`) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.
+#'
+#' @param T Optional `(b x g x a)` array with the attributes of each group in each ballot box. Each one has a different effect for each group. This is only used for parametric models.
 #'
 #' @details
 #' If `X` and `W` are directly supplied, they must match the
 #' dimensions of ballot boxes `(b)`. Alternatively, if `json_path` is provided, the function expects
-#' the JSON file to contain elements named `"X"` and `"W"` (and optionally `"V"`) under the
+#' the JSON file to contain elements named `"X"` and `"W"` (and optionally `"V"` and `"T"`) under the
 #' top-level object. This two approaches are **mutually exclusable**, yielding an error otherwise.
 #'
-#' When `V` is supplied, the object is treated as parametric and includes the `V` attribute.
+#' When `V` or `T` is supplied, the object is treated as parametric and includes them.
 #'
 #' Internally, this function also initializes the corresponding instance within
 #' the low-level (C-based) API, ensuring the data is correctly registered for
@@ -104,12 +106,13 @@ library(jsonlite)
 #'
 #' @export
 #' @aliases eim()
-eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
+eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL) {
     x_provided <- !is.null(X)
     w_provided <- !is.null(W)
     v_provided <- !is.null(V)
+    t_provided <- !is.null(T)
     xw_provided <- x_provided || w_provided
-    xwv_provided <- xw_provided || v_provided
+    data_provided <- xw_provided || v_provided || t_provided
     json_provided <- !is.null(json_path)
 
     if (sum(x_provided, w_provided) == 1) {
@@ -120,7 +123,11 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
         stop("eim: If providing 'V', you must also provide 'X' and 'W'.")
     }
 
-    if (sum(xwv_provided, json_provided) != 1) {
+    if (t_provided && !xw_provided) {
+        stop("eim: If providing 'T', you must also provide 'X' and 'W'.")
+    }
+
+    if (sum(data_provided, json_provided) != 1) {
         stop(paste(
             "eim: You must provide exactly one of the following:\n",
             "(1)\tA json path\n",
@@ -137,6 +144,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
         if (!is.null(matrices$V)) {
             V <- as.matrix(matrices$V)
         }
+        T <- matrices[["T"]]
         allowed_params <- c(
             "prob",
             "avg_prob",
@@ -158,14 +166,19 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
             "time",
             "method",
             "W_agg",
+            "T_agg",
             "alpha",
             "beta",
+            "gamma",
             "alpha_inv",
             "beta_inv",
+            "gamma_inv",
             "sd_alpha",
             "sd_beta",
+            "sd_gamma",
             "sd_alpha_inv",
             "sd_beta_inv",
+            "sd_gamma_inv",
             "mcmc_samples",
             "mcmc_stepsize",
             "mvncdf_method",
@@ -192,7 +205,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
     }
 
     # Perform matricial validation
-    .validate_eim(X, W, V) # nolint
+    .validate_eim(X, W, V, T) # nolint
 
     # Create the S3 object
     obj <- list(
@@ -201,6 +214,9 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
     )
     if (!is.null(V)) {
         obj$V <- V
+    }
+    if (!is.null(T)) {
+        obj$T <- T
     }
 
     # Add optional parameters if they exist
@@ -215,7 +231,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #'
 #' @description
 #' Executes the Expectation-Maximization (EM) algorithm indicating the approximation method to use in the E-step.
-#' It supports both non-covariate and covariate models; the covariate mode is enabled by providing `V`.
+#' It supports both non-covariate and covariate models; the covariate mode is enabled by providing `V` or `T`.
 #' Certain methods may require additional arguments, which can be passed through `...` (see [fastei-package] for more details).
 #'
 #' @param object An object of class `eim`, which can be created using the [eim] function. This parameter should not be used if either (i) `X` and `W` matrices or (ii) `json_path` is supplied. See **Note**.
@@ -230,7 +246,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #' - `mcmc`: Uses MCMC to sample vote outcomes. This is used to estimate the conditional probability of the E-step.
 #' - `exact`: Solves the E-step using the Total Probability Law.
 #'
-#' When `V` is supplied (covariate mode), `mult`, `mvn_pdf`, `mvn_cdf`, and `exact` are supported.
+#' When `V` or `T` is supplied (covariate mode), `mult`, `mvn_pdf`, `mvn_cdf`, and `exact` are supported.
 #'
 #' For a detailed description of each method, see [fastei-package] and **References**.
 #'
@@ -240,7 +256,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #' - `proportional`: Assigns probabilities to each group based on the proportion of candidates votes.
 #' - `group_proportional`: Computes the probability matrix by taking into account both group and candidate proportions. This is the default method.
 #' - `random`: Use randomized values to fill the probability matrix.
-#' This argument is ignored if `V` is supplied (covariate mode), as the initial probabilities are computed with `alpha_init` and `beta_init`.
+#' This argument is ignored if `V` or `T` is supplied (covariate mode), as the initial probabilities are computed with `alpha_init`, `beta_init` and `gamma_init`.
 #'
 #' @param allow_mismatch Boolean, if `TRUE`, allows a mismatch between the voters and votes for each ballot-box. If `FALSE`, throws an error if there is a mismatch. By default it is `TRUE`. See **Notes** for more details.
 #'
@@ -253,23 +269,25 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #'   algorithm. This is checked at every iteration of the EM algorithm. The default value is `3600`, which corresponds to an hour.
 #'
 #' @param param_threshold An optional numeric value indicating the Frobenius-norm threshold for
-#'   the difference between consecutive probability matrices required to stop iterating. The default value is `0.001`. Note that the algorithm will stop if either `ll_threshold` **or** `param_threshold` is accomplished. With `V`, the matrices that are compared depend on `parametric_convergence`.
+#'   the difference between consecutive probability matrices required to stop iterating. The default value is `0.001`. Note that the algorithm will stop if either `ll_threshold` **or** `param_threshold` is accomplished. With `V` or `T`, the matrices that are compared depend on `parametric_convergence`.
 #'
 #' @param ll_threshold An optional numeric value indicating the minimum difference between consecutive log-likelihood values to stop iterating. The default value is `inf`, essentially deactivating
 #' the threshold. Note that the algorithm will stop if either `ll_threshold` **or** `param_threshold` is accomplished.
 #'
-#' @param parametric_convergence String with the stopping rule used when `V` is supplied. All three also stop at `ll_threshold`.
+#' @param parametric_convergence String with the stopping rule used when `V` or `T` is supplied. All three also stop at `ll_threshold`.
 #'   - `"global_probability"` (default): `param_threshold` bounds the Frobenius norm of the change in the global `(g x c)` matrix, the average of the ballot-box probabilities weighted by `W`. It is the rule of the non-parametric model.
 #'   - `"probability"`: the same norm over the probabilities of every ballot box.
 #'   - `"log_likelihood"`: ignores `param_threshold` and stops when the log-likelihood does not increase.
 #'
 #' @param compute_ll An optional boolean indicating whether to compute the log-likelihood at each iteration. The default value is `TRUE`.
 #'
-#' @param alpha_init Optional `g x (c-1)` matrix of initial group coefficients. Ignored if no covariates are provided (i.e., `V = NULL`).
+#' @param alpha_init Optional `g x (c-1)` matrix of initial group coefficients. By default, they are zero. Ignored if no covariates are provided.
 #'
-#' @param beta_init Optional `(c-1) x a` matrix of initial attribute coefficients used for initialization. Ignored if no covariates are provided (`V = NULL`).
+#' @param beta_init Optional `(c-1) x a` matrix of initial coefficients of `V`. By default, they are zero. Ignored if no covariates are provided.
 #'
-#' @param maxnewton Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided (i.e., `V = NULL`).
+#' @param gamma_init Optional `g x (c-1) x a` array of initial coefficients of `T`. By default, they are zero. It requires `T`.
+#'
+#' @param maxnewton Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided.
 #'
 #' @param adjust_prob_cond_method An optional string indicating the method to adjust the conditional probability so that for each candidate, the sum product of voters and conditional probabilities across groups equals the votes obtained by the candidate. It can take values: `""` if no adjusting is made, `"lp"` if the adjustment is based on a linear programming that penalizes with L1-norm, `"kl"` if the estimated-count table is projected in KL divergence using iterative proportional fitting, or `"project_lp"`. The default is `"lp"` for Joint-EM (`symmetric = TRUE` and `symmetric_weight_method = "joint"`) and `"project_lp"` otherwise. `"project_lp"` is not supported in Joint-EM: requesting it issues a warning and runs `"lp"` instead. In the other modes it keeps the projection-plus-LP adjustment.
 #'
@@ -330,6 +348,15 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #'
 #' @seealso The [eim] object implementation.
 #'
+#' @section Covariates:
+#' With `V` or `T`, the probability that a voter of group `g` in ballot box `b` votes for candidate `c` is proportional to
+#' \eqn{\exp(\alpha_{gc} + \sum_a \beta_{ca} v_{ba} + \sum_a \gamma_{gca} t_{bga})}, with a zero exponent for the last
+#' candidate. A covariate of `V` has the same effect on every group, and a covariate of `T` has one effect per group. To
+#' let the effect of a covariate of the ballot box differ across groups, repeat it over the groups in `T` and leave it out
+#' of `V`.
+#'
+#' The function warns when the covariates do not identify the coefficients. See [check_identification].
+#'
 #' @return
 #' The function returns an `eim` object with the function arguments and the following attributes:
 #' \describe{
@@ -344,9 +371,10 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #' 	 \item{expected_outcome}{
 #'     A `(g x c x b)` 3d-array with the expected votes cast for each ballot-box.
 #'   }
-#'   \item{alpha}{If `V` is supplied, the `(g x (c-1))` matrix of group coefficients.}
-#'   \item{beta}{If `V` is supplied, the `((c-1) x a)` matrix of covariate coefficients.}
-#'   \item{logLik}{The reported log-likelihood. For a non-symmetric fit, with or without `V`,
+#'   \item{alpha}{If `V` or `T` is supplied, the `(g x (c-1))` matrix of group coefficients.}
+#'   \item{beta}{If `V` is supplied, the `((c-1) x a)` matrix with its coefficients.}
+#'   \item{gamma}{If `T` is supplied, the `(g x (c-1) x a)` array with its coefficients. It is `NA` for a group where the covariate does not vary across ballot boxes, since that effect cannot be separated from `alpha`.}
+#'   \item{logLik}{The reported log-likelihood. For a non-symmetric fit, with or without covariates,
 #'     it is evaluated at the returned probabilities.}
 #'   \item{iterations}{The total number of iterations performed by the EM algorithm.}
 #'   \item{time}{The total execution time of the algorithm in seconds.}
@@ -366,7 +394,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #'
 #' Also, if the eim object supplied is created with the function [simulate_election], it also returns the real probability and unobserved votes with the name `real_prob` and `outcome` respectively. See [simulate_election].
 #'
-#' If `group_agg` is different than `NULL`, two values are returned: `W_agg` a `(b x a)` matrix with the number of voters of each aggregated group o each ballot-box, and `group_agg` the same input vector.
+#' If `group_agg` is different than `NULL`, two values are returned: `W_agg` a `(b x a)` matrix with the number of voters of each aggregated group o each ballot-box, and `group_agg` the same input vector. If `T` is supplied, it also returns `T_agg`, the average of `T` over the groups of each macro-group, weighted by their voters in the ballot box.
 #'
 #' Furthermore, if `symmetric = TRUE`, the following additional attributes are included:
 #' \describe{
@@ -374,6 +402,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #' 		\item{cond_prob_inv}{A `(c x g x b)` 3d-array with the probability that at each ballot-box a voter of each candidate voted for each group, given the observed outcome at the particular ballot-box, when the symmetric scheme performs an explicit reverse run.}
 #' 		\item{alpha_inv}{For parametric non-joint symmetric fits, the reverse-direction coefficient matrix `(c x (g-1))`. The forward-direction coefficients remain in `alpha`; the two matrices are not averaged.}
 #' 		\item{beta_inv}{For parametric non-joint symmetric fits, the reverse-direction covariate coefficient matrix `((g-1) x a)`. The forward-direction coefficients remain in `beta`; the two matrices are not averaged.}
+#' 		\item{gamma_inv}{For parametric non-joint symmetric fits with `T`, the reverse-direction coefficient array `(c x (g-1) x a)`. The forward-direction coefficients remain in `gamma`.}
 #' }
 #' If `symmetric_weight_method = "delta_ll"` and both `logLik` values are available, the object also includes `LL_ind`, `LL_rev_ind`, `dLL`, `dLL_rev`, `nu`, `nu_rev`, and `symmetric_weights`.
 #' If `symmetric_weight_method = "mae_inverse"`, the object also includes `err_forward`, `err_inverse`, and `symmetric_weights`.
@@ -445,9 +474,11 @@ run_em <- function(object = NULL,
                    parametric_convergence = "global_probability",
                    alpha_init = NULL,
                    beta_init = NULL,
+                   gamma_init = NULL,
                    scale_factor = 1,
                    symmetric = FALSE,
                    symmetric_weight_method = "joint",
+                   T = NULL,
                    ...) {
     base_call <- match.call()
     all_params <- lapply(as.list(match.call(expand.dots = TRUE)), eval, parent.frame())
@@ -477,6 +508,7 @@ run_em <- function(object = NULL,
         X = X,
         W = W,
         V = V,
+        T = T,
         json_path = json_path,
         scale_factor = scale_factor,
         method = method,
@@ -506,11 +538,12 @@ run_em <- function(object = NULL,
         mvncdf_samples = mvncdf_samples,
         alpha_init = alpha_init,
         beta_init = beta_init,
+        gamma_init = gamma_init,
         symmetric = symmetric,
         symmetric_weight_method = symmetric_weight_method
     )
 
-    result <- if (!is.null(object$V)) {
+    result <- if (.is_parametric(object)) {
         .run_em_parametric(object, control)
     } else {
         .run_em_nonparametric(object, control)
@@ -523,7 +556,7 @@ run_em <- function(object = NULL,
 #'
 #' @description
 #' This function computes the Expected-Maximization (EM) algorithm "`nboot`" times. It then computes the standard deviation from the `nboot` estimated probability matrices on each component.
-#' It supports both non-parametric and parametric models; the parametric mode is enabled by providing `V` and supports `method = "mult"`, `method = "mvn_pdf"`, `method = "mvn_cdf"`, and `method = "exact"`.
+#' It supports both non-parametric and parametric models; the parametric mode is enabled by providing `V` or `T` and supports `method = "mult"`, `method = "mvn_pdf"`, `method = "mvn_cdf"`, and `method = "exact"`.
 #' With `symmetric = TRUE` and `symmetric_weight_method = "joint"`, every parametric bootstrap replicate runs the joint symmetric EM. With a non-joint method, each replicate runs separate forward and reverse parametric fits. Non-parametric symmetric bootstrap supports only `"joint"`.
 #'
 #' @param nboot Integer specifying how many times to run the
@@ -544,7 +577,7 @@ run_em <- function(object = NULL,
 #' @return
 #' Returns an `eim` object with the `sd` field containing the estimated standard deviations of the probabilities and the `avg_prob` field with the average bootstrapped probability matrix. If an `eim` object is provided, its attributes (see [run_em]) are retained in the returned object.
 #'
-#' For parametric models, it returns `sd_alpha` and `sd_beta` instead of `sd` and `avg_prob`. For non-joint symmetric parametric models, it additionally returns `sd_alpha_inv` and `sd_beta_inv`, computed from the reverse-direction coefficients across the same bootstrap samples. Directional coefficient matrices are never averaged.
+#' For parametric models, it returns `sd_alpha`, `sd_beta` (with `V`) and `sd_gamma` (with `T`) instead of `sd` and `avg_prob`. For non-joint symmetric parametric models, it additionally returns `sd_alpha_inv`, `sd_beta_inv` and `sd_gamma_inv`, computed from the reverse-direction coefficients across the same bootstrap samples. Directional coefficient matrices are never averaged.
 #' The returned object records the active bootstrap symmetry controls in `bootstrap_symmetric` and `bootstrap_symmetric_weight_method`.
 #'
 #' @examples
@@ -611,6 +644,7 @@ bootstrap <- function(object = NULL,
                       maxnewton = 1,
                       symmetric = FALSE,
                       symmetric_weight_method = "joint",
+                      T = NULL,
                       ...) {
     # Retrieve the default values from run_em() as a list
     all_params <- lapply(as.list(match.call(expand.dots = TRUE)), eval, parent.frame())
@@ -618,15 +652,19 @@ bootstrap <- function(object = NULL,
 
     # Initialize eim object if needed
     if (is.null(object)) {
-        object <- eim(X = X, W = W, V = V, json_path = json_path)
+        object <- eim(X = X, W = W, V = V, json_path = json_path, T = T)
     } else if (!inherits(object, "eim")) {
         stop("Bootstrap: The object must be initialized with the `eim()` function.")
     }
     if (!is.null(V)) {
         object$V <- V
     }
+    if (!is.null(T)) {
+        .validate_eim(object$X, object$W, T = T) # nolint
+        object$T <- T
+    }
 
-    is_parametric <- !is.null(object$V)
+    is_parametric <- .is_parametric(object)
 
     # Handle the group aggregation, if provided
     if (!is.null(all_params$group_agg)) {
@@ -700,29 +738,13 @@ bootstrap <- function(object = NULL,
         # Set seed for reproducibility
         if (!is.null(seed)) set.seed(seed)
 
-        W <- if (is.null(object$W_agg)) object$W else object$W_agg
-        V <- object$V
-        num_candidates <- ncol(object$X)
-        num_groups <- ncol(W)
-        num_attributes <- ncol(V)
-
-        alpha <- if (is.null(all_params$alpha_init)) {
-            matrix(0, nrow = num_groups, ncol = num_candidates - 1)
-        } else {
-            all_params$alpha_init
-        }
-        beta <- if (is.null(all_params$beta_init)) {
-            matrix(0, nrow = num_candidates - 1, ncol = num_attributes)
-        } else {
-            all_params$beta_init
-        }
-
-        if (!is.matrix(alpha) || nrow(alpha) != num_groups || ncol(alpha) != num_candidates - 1) {
-            stop("bootstrap: 'alpha_init' must be a matrix with dimensions (g x (c-1)).")
-        }
-        if (!is.matrix(beta) || nrow(beta) != num_candidates - 1 || ncol(beta) != num_attributes) {
-            stop("bootstrap: 'beta_init' must be a matrix with dimensions ((c-1) x a).")
-        }
+        object$T_agg <- .aggregate_group_covariates(object[["T"]], object$W, object$group_agg)
+        design <- .parametric_design(object)
+        theta <- .initial_theta(
+            all_params$alpha_init, all_params$beta_init, all_params$gamma_init,
+            design, ncol(object$X), "bootstrap"
+        )
+        .validate_design(design, "bootstrap")
 
         maxiter <- if (!is.null(all_params$maxiter)) all_params$maxiter else 1000
         maxtime <- if (!is.null(all_params$maxtime)) all_params$maxtime else 3600
@@ -744,10 +766,10 @@ bootstrap <- function(object = NULL,
 
         result <- bootstrapParametricAlg(
             as.matrix(object$X),
-            as.matrix(W),
-            as.matrix(V),
-            as.matrix(alpha),
-            as.matrix(beta),
+            as.matrix(design$W),
+            as.matrix(design$V),
+            if (is.null(design$T)) numeric(0) else design$T,
+            theta,
             as.integer(maxiter),
             as.integer(nboot),
             as.double(maxtime),
@@ -763,41 +785,18 @@ bootstrap <- function(object = NULL,
             as.character(symmetric_weight_method)
         )
 
-        object$sd_alpha <- result$sd_alpha
-        if (!is.null(colnames(W))) {
-            rownames(object$sd_alpha) <- colnames(W)
-        }
-        if (!is.null(colnames(object$X))) {
-            colnames(object$sd_alpha) <- colnames(object$X)[-ncol(object$X)]
-        }
+        deviations <- .named_coefficients(result$sd_theta, design, object$X)
+        object$sd_alpha <- deviations$alpha
+        object$sd_beta <- deviations$beta
+        object$sd_gamma <- deviations$gamma
 
-        object$sd_beta <- result$sd_beta
-        if (!is.null(colnames(object$X))) {
-            rownames(object$sd_beta) <- colnames(object$X)[-ncol(object$X)]
+        # Only with the directions estimated separately
+        deviations_inv <- if (!is.null(result$sd_theta_inv)) {
+            .named_coefficients(result$sd_theta_inv, design, object$X, reverse = TRUE)
         }
-        if (!is.null(colnames(V))) {
-            colnames(object$sd_beta) <- colnames(V)
-        }
-
-        object$sd_alpha_inv <- result$sd_alpha_inv
-        if (!is.null(object$sd_alpha_inv)) {
-            if (!is.null(colnames(object$X))) {
-                rownames(object$sd_alpha_inv) <- colnames(object$X)
-            }
-            if (!is.null(colnames(W))) {
-                colnames(object$sd_alpha_inv) <- colnames(W)[-ncol(W)]
-            }
-        }
-
-        object$sd_beta_inv <- result$sd_beta_inv
-        if (!is.null(object$sd_beta_inv)) {
-            if (!is.null(colnames(W))) {
-                rownames(object$sd_beta_inv) <- colnames(W)[-ncol(W)]
-            }
-            if (!is.null(colnames(V))) {
-                colnames(object$sd_beta_inv) <- colnames(V)
-            }
-        }
+        object$sd_alpha_inv <- deviations_inv$alpha
+        object$sd_beta_inv <- deviations_inv$beta
+        object$sd_gamma_inv <- deviations_inv$gamma
 
         object$nboot <- nboot
         object$bootstrap_symmetric <- symmetric
@@ -1154,7 +1153,7 @@ get_agg_proxy <- function(object = NULL,
     } else if (!inherits(object, "eim")) {
         stop("Bootstrap: The object must be initialized with the `eim()` function.")
     }
-    if (!is.null(object$V)) {
+    if (.is_parametric(object)) {
         stop("get_agg_proxy: Parametric models are not supported.")
     }
 
@@ -1369,7 +1368,7 @@ get_agg_opt <- function(object = NULL,
     } else if (!inherits(object, "eim")) {
         stop("get_agg_opt: The object must be initialized with the `eim()` function.")
     }
-    if (!is.null(object$V)) {
+    if (.is_parametric(object)) {
         stop("get_agg_opt: Parametric models are not supported.")
     }
 
@@ -1606,7 +1605,7 @@ waldtest <- function(object1 = NULL,
         object2 <- eim(X2, W2)
     }
 
-    if (!is.null(object$V) || !is.null(object2$V)) {
+    if (.is_parametric(object) || .is_parametric(object2)) {
         stop("waldtest: Parametric models are not supported.")
     }
 

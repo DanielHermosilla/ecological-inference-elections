@@ -34,9 +34,11 @@ run_em(
   parametric_convergence = "global_probability",
   alpha_init = NULL,
   beta_init = NULL,
+  gamma_init = NULL,
   scale_factor = 1,
   symmetric = FALSE,
   symmetric_weight_method = "joint",
+  T = NULL,
   ...
 )
 }
@@ -47,9 +49,9 @@ run_em(
 
 \item{W}{A \verb{(b x g)} matrix representing group votes per ballot box.}
 
-\item{V}{Optional \verb{(b x a)} matrix with the attributes for each ballot box. This is only used for parametric models.}
+\item{V}{Optional \verb{(b x a)} matrix with the attributes for each ballot box. Each one has a single effect, common to all groups. This is only used for parametric models.}
 
-\item{json_path}{A path to a JSON file containing \code{X}, \code{W} (and optionally \code{V}) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.}
+\item{json_path}{A path to a JSON file containing \code{X}, \code{W} (and optionally \code{V} and \code{T}) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.}
 
 \item{method}{An optional string specifying the method used for estimating the E-step. Valid
 options are:
@@ -61,7 +63,7 @@ options are:
 \item \code{exact}: Solves the E-step using the Total Probability Law.
 }
 
-When \code{V} is supplied (covariate mode), \code{mult}, \code{mvn_pdf}, \code{mvn_cdf}, and \code{exact} are supported.
+When \code{V} or \code{T} is supplied (covariate mode), \code{mult}, \code{mvn_pdf}, \code{mvn_cdf}, and \code{exact} are supported.
 
 For a detailed description of each method, see \link{fastei-package} and \strong{References}.}
 
@@ -72,7 +74,7 @@ probability. Accepted values are:
 \item \code{proportional}: Assigns probabilities to each group based on the proportion of candidates votes.
 \item \code{group_proportional}: Computes the probability matrix by taking into account both group and candidate proportions. This is the default method.
 \item \code{random}: Use randomized values to fill the probability matrix.
-This argument is ignored if \code{V} is supplied (covariate mode), as the initial probabilities are computed with \code{alpha_init} and \code{beta_init}.
+This argument is ignored if \code{V} or \code{T} is supplied (covariate mode), as the initial probabilities are computed with \code{alpha_init}, \code{beta_init} and \code{gamma_init}.
 }}
 
 \item{allow_mismatch}{Boolean, if \code{TRUE}, allows a mismatch between the voters and votes for each ballot-box. If \code{FALSE}, throws an error if there is a mismatch. By default it is \code{TRUE}. See \strong{Notes} for more details.}
@@ -86,7 +88,7 @@ The default value is \code{1000}.}
 algorithm. This is checked at every iteration of the EM algorithm. The default value is \code{3600}, which corresponds to an hour.}
 
 \item{param_threshold}{An optional numeric value indicating the Frobenius-norm threshold for
-the difference between consecutive probability matrices required to stop iterating. The default value is \code{0.001}. Note that the algorithm will stop if either \code{ll_threshold} \strong{or} \code{param_threshold} is accomplished. With \code{V}, the matrices that are compared depend on \code{parametric_convergence}.}
+the difference between consecutive probability matrices required to stop iterating. The default value is \code{0.001}. Note that the algorithm will stop if either \code{ll_threshold} \strong{or} \code{param_threshold} is accomplished. With \code{V} or \code{T}, the matrices that are compared depend on \code{parametric_convergence}.}
 
 \item{ll_threshold}{An optional numeric value indicating the minimum difference between consecutive log-likelihood values to stop iterating. The default value is \code{inf}, essentially deactivating
 the threshold. Note that the algorithm will stop if either \code{ll_threshold} \strong{or} \code{param_threshold} is accomplished.}
@@ -123,24 +125,28 @@ samples for the \code{mvn_cdf} method. The default value is \code{5000}. This ar
 
 \item{adjust_prob_cond_every}{An optional boolean indicating whether to adjust the conditional probability on every iteration (if \code{TRUE}), or only at the conditional probabilities obtained at the end of the EM algorithm (if \code{FALSE}, this is the default). This parameter applies only if \code{adjust_prob_conditional_method} is \code{lp}, \code{kl}, or \code{project_lp}.}
 
-\item{maxnewton}{Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided (i.e., \code{V = NULL}).}
+\item{maxnewton}{Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided.}
 
-\item{parametric_convergence}{String with the stopping rule used when \code{V} is supplied. All three also stop at \code{ll_threshold}.
+\item{parametric_convergence}{String with the stopping rule used when \code{V} or \code{T} is supplied. All three also stop at \code{ll_threshold}.
 \itemize{
 \item \code{"global_probability"} (default): \code{param_threshold} bounds the Frobenius norm of the change in the global \verb{(g x c)} matrix, the average of the ballot-box probabilities weighted by \code{W}. It is the rule of the non-parametric model.
 \item \code{"probability"}: the same norm over the probabilities of every ballot box.
 \item \code{"log_likelihood"}: ignores \code{param_threshold} and stops when the log-likelihood does not increase.
 }}
 
-\item{alpha_init}{Optional \verb{g x (c-1)} matrix of initial group coefficients. Ignored if no covariates are provided (i.e., \code{V = NULL}).}
+\item{alpha_init}{Optional \verb{g x (c-1)} matrix of initial group coefficients. By default, they are zero. Ignored if no covariates are provided.}
 
-\item{beta_init}{Optional \verb{(c-1) x a} matrix of initial attribute coefficients used for initialization. Ignored if no covariates are provided (\code{V = NULL}).}
+\item{beta_init}{Optional \verb{(c-1) x a} matrix of initial coefficients of \code{V}. By default, they are zero. Ignored if no covariates are provided.}
+
+\item{gamma_init}{Optional \verb{g x (c-1) x a} array of initial coefficients of \code{T}. By default, they are zero. It requires \code{T}.}
 
 \item{scale_factor}{An optional numeric value used to scale down the \code{X} and \code{W} matrices before executing the EM algorithm. This scaling can help improve performance when dealing with large vote counts. For example if \code{scale_factor = 2} all elements of \code{X} and \code{W} are divided by two and rounded. The default value is \code{1}, which means no scaling is applied. In case the scaling results in mismatch between \code{W} and \code{X}, ensure that \code{allow_mismatch = TRUE}.}
 
 \item{symmetric}{A boolean indicating whether to perform a symmetric estimation. If \code{TRUE}, the final probabilities are obtained by combining both directions using \code{symmetric_weight_method} (\code{"joint"} by default). In parametric mode, \code{"joint"} runs a joint EM that averages the forward and reverse expected outcomes at each iteration; \code{"average"} preserves the classic two-run average. The default value is \code{FALSE}.}
 
 \item{symmetric_weight_method}{Character string indicating how to combine both directions when \code{symmetric = TRUE}. Valid values are \code{"joint"} (default behavior: joint EM where forward/reverse E-steps are averaged each iteration using equal weights), \code{"average"} (classic two-run average), \code{"delta_ll"} (weights based on the relative likelihood gaps), and \code{"mae_inverse"} (weights based on reconstruction errors).}
+
+\item{T}{Optional \verb{(b x g x a)} array with the attributes of each group in each ballot box. Each one has a different effect for each group. This is only used for parametric models.}
 
 \item{...}{Added for compability}
 }
@@ -158,9 +164,10 @@ given the observed outcome at the particular ballot-box.
 \item{expected_outcome}{
 A \verb{(g x c x b)} 3d-array with the expected votes cast for each ballot-box.
 }
-\item{alpha}{If \code{V} is supplied, the \verb{(g x (c-1))} matrix of group coefficients.}
-\item{beta}{If \code{V} is supplied, the \verb{((c-1) x a)} matrix of covariate coefficients.}
-\item{logLik}{The reported log-likelihood. For a non-symmetric fit, with or without \code{V},
+\item{alpha}{If \code{V} or \code{T} is supplied, the \verb{(g x (c-1))} matrix of group coefficients.}
+\item{beta}{If \code{V} is supplied, the \verb{((c-1) x a)} matrix with its coefficients.}
+\item{gamma}{If \code{T} is supplied, the \verb{(g x (c-1) x a)} array with its coefficients. It is \code{NA} for a group where the covariate does not vary across ballot boxes, since that effect cannot be separated from \code{alpha}.}
+\item{logLik}{The reported log-likelihood. For a non-symmetric fit, with or without covariates,
 it is evaluated at the returned probabilities.}
 \item{iterations}{The total number of iterations performed by the EM algorithm.}
 \item{time}{The total execution time of the algorithm in seconds.}
@@ -180,7 +187,7 @@ Aditionally, it will create \code{mcmc_samples} and \code{mcmc_stepsize} paramet
 
 Also, if the eim object supplied is created with the function \link{simulate_election}, it also returns the real probability and unobserved votes with the name \code{real_prob} and \code{outcome} respectively. See \link{simulate_election}.
 
-If \code{group_agg} is different than \code{NULL}, two values are returned: \code{W_agg} a \verb{(b x a)} matrix with the number of voters of each aggregated group o each ballot-box, and \code{group_agg} the same input vector.
+If \code{group_agg} is different than \code{NULL}, two values are returned: \code{W_agg} a \verb{(b x a)} matrix with the number of voters of each aggregated group o each ballot-box, and \code{group_agg} the same input vector. If \code{T} is supplied, it also returns \code{T_agg}, the average of \code{T} over the groups of each macro-group, weighted by their voters in the ballot box.
 
 Furthermore, if \code{symmetric = TRUE}, the following additional attributes are included:
 \describe{
@@ -188,6 +195,7 @@ Furthermore, if \code{symmetric = TRUE}, the following additional attributes are
 \item{cond_prob_inv}{A \verb{(c x g x b)} 3d-array with the probability that at each ballot-box a voter of each candidate voted for each group, given the observed outcome at the particular ballot-box, when the symmetric scheme performs an explicit reverse run.}
 \item{alpha_inv}{For parametric non-joint symmetric fits, the reverse-direction coefficient matrix \verb{(c x (g-1))}. The forward-direction coefficients remain in \code{alpha}; the two matrices are not averaged.}
 \item{beta_inv}{For parametric non-joint symmetric fits, the reverse-direction covariate coefficient matrix \verb{((g-1) x a)}. The forward-direction coefficients remain in \code{beta}; the two matrices are not averaged.}
+\item{gamma_inv}{For parametric non-joint symmetric fits with \code{T}, the reverse-direction coefficient array \verb{(c x (g-1) x a)}. The forward-direction coefficients remain in \code{gamma}.}
 }
 If \code{symmetric_weight_method = "delta_ll"} and both \code{logLik} values are available, the object also includes \code{LL_ind}, \code{LL_rev_ind}, \code{dLL}, \code{dLL_rev}, \code{nu}, \code{nu_rev}, and \code{symmetric_weights}.
 If \code{symmetric_weight_method = "mae_inverse"}, the object also includes \code{err_forward}, \code{err_inverse}, and \code{symmetric_weights}.
@@ -195,7 +203,7 @@ Under this argument, the conditional probabilities will be obtained by dividing 
 }
 \description{
 Executes the Expectation-Maximization (EM) algorithm indicating the approximation method to use in the E-step.
-It supports both non-covariate and covariate models; the covariate mode is enabled by providing \code{V}.
+It supports both non-covariate and covariate models; the covariate mode is enabled by providing \code{V} or \code{T}.
 Certain methods may require additional arguments, which can be passed through \code{...} (see \link{fastei-package} for more details).
 }
 \note{
@@ -215,6 +223,17 @@ supplied matrices or the data from the JSON file before executing the algorithm.
 
 If there are ballot-boxes with mismatch between \code{W} and \code{X}, and \code{allow_mismatch = TRUE}, then: if \code{method = "exact"}, at each ballot-box with mismatch D'Hont is applied to add or remove the necessary voters from (\code{W}) so that its total match the total number of votes (\code{X}); if method is "\code{mvn_pdf}", "\code{mvn_cdf}" or "\code{mcmc}", the number of voters (\code{W}) of the ballot-box with mismatch is scaled to match its total number of votes (\code{X}).
 }
+\section{Covariates}{
+
+With \code{V} or \code{T}, the probability that a voter of group \code{g} in ballot box \code{b} votes for candidate \code{c} is proportional to
+\eqn{\exp(\alpha_{gc} + \sum_a \beta_{ca} v_{ba} + \sum_a \gamma_{gca} t_{bga})}, with a zero exponent for the last
+candidate. A covariate of \code{V} has the same effect on every group, and a covariate of \code{T} has one effect per group. To
+let the effect of a covariate of the ballot box differ across groups, repeat it over the groups in \code{T} and leave it out
+of \code{V}.
+
+The function warns when the covariates do not identify the coefficients. See \link{check_identification}.
+}
+
 \examples{
 \donttest{
 # Example 1: Compute the Expected-Maximization with default settings

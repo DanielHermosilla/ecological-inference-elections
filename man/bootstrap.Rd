@@ -17,6 +17,7 @@ bootstrap(
   maxnewton = 1,
   symmetric = FALSE,
   symmetric_weight_method = "joint",
+  T = NULL,
   ...
 )
 }
@@ -27,9 +28,9 @@ bootstrap(
 
 \item{W}{A \verb{(b x g)} matrix representing group votes per ballot box.}
 
-\item{V}{Optional \verb{(b x a)} matrix with the attributes for each ballot box. This is only used for parametric models.}
+\item{V}{Optional \verb{(b x a)} matrix with the attributes for each ballot box. Each one has a single effect, common to all groups. This is only used for parametric models.}
 
-\item{json_path}{A path to a JSON file containing \code{X}, \code{W} (and optionally \code{V}) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.}
+\item{json_path}{A path to a JSON file containing \code{X}, \code{W} (and optionally \code{V} and \code{T}) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.}
 
 \item{nboot}{Integer specifying how many times to run the
 EM algorithm.}
@@ -38,24 +39,26 @@ EM algorithm.}
 
 \item{seed}{An optional integer indicating the random seed for the randomized algorithms. This argument is only applicable if \code{initial_prob = "random"} or \code{method} is either \code{"mcmc"} or \code{"mvn_cdf"}. Aditionally, it sets the random draws of the ballot boxes.}
 
-\item{maxnewton}{Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided (i.e., \code{V = NULL}).}
+\item{maxnewton}{Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided.}
 
 \item{symmetric}{A boolean indicating whether every bootstrap replicate uses symmetric estimation. The default value is \code{FALSE}.}
 
 \item{symmetric_weight_method}{Character string indicating the symmetric combination method. Parametric bootstrap supports \code{"joint"}, \code{"average"}, \code{"delta_ll"}, and \code{"mae_inverse"}; non-parametric symmetric bootstrap supports only \code{"joint"}.}
+
+\item{T}{Optional \verb{(b x g x a)} array with the attributes of each group in each ballot box. Each one has a different effect for each group. This is only used for parametric models.}
 
 \item{...}{Additional arguments passed to the \link{run_em} function that will execute the EM algorithm.}
 }
 \value{
 Returns an \code{eim} object with the \code{sd} field containing the estimated standard deviations of the probabilities and the \code{avg_prob} field with the average bootstrapped probability matrix. If an \code{eim} object is provided, its attributes (see \link{run_em}) are retained in the returned object.
 
-For parametric models, it returns \code{sd_alpha} and \code{sd_beta} instead of \code{sd} and \code{avg_prob}. For non-joint symmetric parametric models, it additionally returns \code{sd_alpha_inv} and \code{sd_beta_inv}, computed from the reverse-direction coefficients across the same bootstrap samples. Directional coefficient matrices are never averaged.
+For parametric models, it returns \code{sd_alpha}, \code{sd_beta} (with \code{V}) and \code{sd_gamma} (with \code{T}) instead of \code{sd} and \code{avg_prob}. For non-joint symmetric parametric models, it additionally returns \code{sd_alpha_inv}, \code{sd_beta_inv} and \code{sd_gamma_inv}, computed from the reverse-direction coefficients across the same bootstrap samples. Directional coefficient matrices are never averaged.
 
 The returned object records the active bootstrap symmetry controls in \code{bootstrap_symmetric} and \code{bootstrap_symmetric_weight_method}.
 }
 \description{
 This function computes the Expected-Maximization (EM) algorithm "\code{nboot}" times. It then computes the standard deviation from the \code{nboot} estimated probability matrices on each component.
-It supports both non-parametric and parametric models; the parametric mode is enabled by providing \code{V} and supports \code{method = "mult"}, \code{method = "mvn_pdf"}, \code{method = "mvn_cdf"}, and \code{method = "exact"}.
+It supports both non-parametric and parametric models; the parametric mode is enabled by providing \code{V} or \code{T} and supports \code{method = "mult"}, \code{method = "mvn_pdf"}, \code{method = "mvn_cdf"}, and \code{method = "exact"}.
 With \code{symmetric = TRUE} and \code{symmetric_weight_method = "joint"}, every parametric bootstrap replicate runs the joint symmetric EM. With a non-joint method, each replicate runs separate forward and reverse parametric fits. Non-parametric symmetric bootstrap supports only \code{"joint"}.
 }
 \note{

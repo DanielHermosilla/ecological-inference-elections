@@ -5,16 +5,18 @@
 \alias{eim()}
 \title{S3 Object for the Expectation-Maximization Algorithm}
 \usage{
-eim(X = NULL, W = NULL, V = NULL, json_path = NULL)
+eim(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL)
 }
 \arguments{
 \item{X}{A \verb{(b x c)} matrix representing candidate votes per ballot box.}
 
 \item{W}{A \verb{(b x g)} matrix representing group votes per ballot box.}
 
-\item{V}{Optional \verb{(b x a)} matrix with the attributes for each ballot box. This is only used for parametric models.}
+\item{V}{Optional \verb{(b x a)} matrix with the attributes for each ballot box. Each one has a single effect, common to all groups. This is only used for parametric models.}
 
-\item{json_path}{A path to a JSON file containing \code{X}, \code{W} (and optionally \code{V}) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.}
+\item{json_path}{A path to a JSON file containing \code{X}, \code{W} (and optionally \code{V} and \code{T}) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.}
+
+\item{T}{Optional \verb{(b x g x a)} array with the attributes of each group in each ballot box. Each one has a different effect for each group. This is only used for parametric models.}
 }
 \value{
 A list of class \code{eim} containing:
@@ -32,10 +34,10 @@ This constructor creates an \code{eim} S3 object, either by using matrices
 \details{
 If \code{X} and \code{W} are directly supplied, they must match the
 dimensions of ballot boxes \code{(b)}. Alternatively, if \code{json_path} is provided, the function expects
-the JSON file to contain elements named \code{"X"} and \code{"W"} (and optionally \code{"V"}) under the
+the JSON file to contain elements named \code{"X"} and \code{"W"} (and optionally \code{"V"} and \code{"T"}) under the
 top-level object. This two approaches are \strong{mutually exclusable}, yielding an error otherwise.
 
-When \code{V} is supplied, the object is treated as parametric and includes the \code{V} attribute.
+When \code{V} or \code{T} is supplied, the object is treated as parametric and includes them.
 
 Internally, this function also initializes the corresponding instance within
 the low-level (C-based) API, ensuring the data is correctly registered for

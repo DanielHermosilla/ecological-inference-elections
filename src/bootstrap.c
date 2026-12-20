@@ -60,8 +60,10 @@ void iterMat(const Matrix *originalX, const Matrix *originalW, Matrix *newX, Mat
     }
 }
 
-void iterMatParametric(const Matrix *originalX, const Matrix *originalW, const Matrix *originalV, Matrix *newX,
-                       Matrix *newW, Matrix *newV, const int *indexArr, int indexStart)
+// V may have zero columns and T may be NULL
+static void iterMatParametric(const Matrix *originalX, const Matrix *originalW, const Matrix *originalV,
+                              const Matrix *originalT, Matrix *newX, Matrix *newW, Matrix *newV, Matrix *newT,
+                              const int *indexArr, int indexStart)
 {
     // The amount of ballot boxes
     int ballotBoxes = originalW->rows;
@@ -82,6 +84,14 @@ void iterMatParametric(const Matrix *originalX, const Matrix *originalW, const M
         for (int a = 0; a < originalV->cols; a++)
         { // --- For each attribute given a ballot box
             MATRIX_AT_PTR(newV, b, a) = MATRIX_AT_PTR(originalV, sampledIndex, a);
+        }
+        // For the 'T' array, with the ballot box b and the group g in row b + B * g
+        if (originalT != NULL)
+        {
+            for (int a = 0; a < originalT->cols; a++)
+                for (int g = 0; g < originalW->cols; g++)
+                    MATRIX_AT_PTR(newT, b + ballotBoxes * g, a) =
+                        MATRIX_AT_PTR(originalT, sampledIndex + ballotBoxes * g, a);
         }
     }
 }
@@ -128,12 +138,12 @@ Matrix standardDeviations(Matrix *bootstrapResults, Matrix *sumMatrix, int total
     return sdMatrix;
 }
 
-void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, Matrix *alpha, Matrix *beta, int bootiter,
-                         const int maxiter, const double maxtime, const double ll_threshold,
+void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, const Matrix *T, const Matrix *theta,
+                         int bootiter, const int maxiter, const double maxtime, const double ll_threshold,
                          const double param_threshold, const char *parametric_convergence, const int maxnewton,
-                         const bool verbose, Matrix *sdAlpha, Matrix *sdBeta, Matrix *sdAlphaInv, Matrix *sdBetaInv,
-                         const char *adjust_prob_cond_method, bool adjust_prob_cond_every, const char *q_method,
-                         bool symmetric, const char *symmetric_weight_method)
+                         const bool verbose, Matrix *sdTheta, Matrix *sdThetaInv, const char *adjust_prob_cond_method,
+                         bool adjust_prob_cond_every, const char *q_method, bool symmetric,
+                         const char *symmetric_weight_method)
 {
     if (symmetric && symmetric_weight_method == NULL)
         error("Parametric symmetric bootstrap requires a symmetric weighting method.");
@@ -143,26 +153,21 @@ void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, Matr
     const bool use_separate_directions = symmetric && !use_joint_symmetric;
 
     // ---- Initial variables
+    const int At = T == NULL ? 0 : T->cols;
+    // Parameters of the reverse direction, where the candidates are the rows
+    const int theta_inv_size = (X->cols + V->cols + X->cols * At) * (W->cols - 1);
     int bdim = W->rows;
     int samples = bdim * bootiter;
 
     // ---- Border case
     if (bdim == 1)
     {
-        Matrix infAlphas = createMatrix(alpha->rows, alpha->cols);
-        Matrix infBeta = createMatrix(beta->rows, beta->cols);
-        fillMatrix(&infAlphas, 9999);
-        fillMatrix(&infBeta, 9999);
-        *sdAlpha = infAlphas;
-        *sdBeta = infBeta;
+        *sdTheta = createMatrix(theta->rows, 1);
+        fillMatrix(sdTheta, 9999);
         if (use_separate_directions)
         {
-            Matrix infAlphasInv = createMatrix(X->cols, W->cols - 1);
-            Matrix infBetaInv = createMatrix(W->cols - 1, V->cols);
-            fillMatrix(&infAlphasInv, 9999);
-            fillMatrix(&infBetaInv, 9999);
-            *sdAlphaInv = infAlphasInv;
-            *sdBetaInv = infBetaInv;
+            *sdThetaInv = createMatrix(theta_inv_size, 1);
+            fillMatrix(sdThetaInv, 9999);
         }
         return;
     }
@@ -191,20 +196,14 @@ sampling:
     // ---...--- //
 
     // ---- Execute the bootstrap algorithm ---- //
-    Matrix sumMatAlpha = createMatrix(alpha->rows, alpha->cols);
-    Matrix *resultsAlpha = Calloc(bootiter, Matrix);
-    Matrix sumMatBeta = createMatrix(beta->rows, beta->cols);
-    Matrix *resultsBeta = Calloc(bootiter, Matrix);
-    Matrix sumMatAlphaInv = {NULL, 0, 0};
-    Matrix sumMatBetaInv = {NULL, 0, 0};
-    Matrix *resultsAlphaInv = NULL;
-    Matrix *resultsBetaInv = NULL;
+    Matrix sumTheta = createMatrix(theta->rows, 1);
+    Matrix *resultsTheta = Calloc(bootiter, Matrix);
+    Matrix sumThetaInv = {NULL, 0, 0};
+    Matrix *resultsThetaInv = NULL;
     if (use_separate_directions)
     {
-        sumMatAlphaInv = createMatrix(X->cols, W->cols - 1);
-        sumMatBetaInv = createMatrix(W->cols - 1, V->cols);
-        resultsAlphaInv = Calloc(bootiter, Matrix);
-        resultsBetaInv = Calloc(bootiter, Matrix);
+        sumThetaInv = createMatrix(theta_inv_size, 1);
+        resultsThetaInv = Calloc(bootiter, Matrix);
     }
 
     for (int i = 0; i < bootiter; i++)
@@ -217,11 +216,17 @@ sampling:
         // ---- Declare variables for the current iteration
         Matrix iterX = createMatrix(X->rows, X->cols);
         Matrix iterW = createMatrix(W->rows, W->cols);
-        Matrix iterV = createMatrix(V->rows, V->cols);
-        Matrix AlphaR = copMatrix(alpha);
-        Matrix BetaR = copMatrix(beta);
+        Matrix iterV = {NULL, V->rows, 0};
+        if (V->cols > 0)
+            iterV = createMatrix(V->rows, V->cols);
+        Matrix iterT = {NULL, 0, 0};
+        if (At > 0)
+            iterT = createMatrix(T->rows, At);
+        Matrix *iterT_ptr = At > 0 ? &iterT : NULL;
+        Matrix thetaR = copMatrix(theta);
+        Matrix thetaInvR = {NULL, 0, 0};
 
-        iterMatParametric(X, W, V, &iterX, &iterW, &iterV, indices, i * bdim);
+        iterMatParametric(X, W, V, T, &iterX, &iterW, &iterV, iterT_ptr, indices, i * bdim);
 
         // Declare EM variables, they're not used in this case...
         // It could be useful to yield a mean if the user wants to (logLL mean?)
@@ -230,78 +235,47 @@ sampling:
         double log_likelihood = 0.0;
         Matrix *finalProb = NULL;
         Matrix *finalProbInv = NULL;
-        Matrix AlphaInvR = {NULL, 0, 0};
-        Matrix BetaInvR = {NULL, 0, 0};
         if (use_joint_symmetric)
         {
             finalProb = EM_Algorithm_Symmetric(
-                &iterX, &iterW, &iterV, &AlphaR, &BetaR, maxiter, maxtime, ll_threshold, param_threshold,
+                &iterX, &iterW, &iterV, iterT_ptr, &thetaR, maxiter, maxtime, ll_threshold, param_threshold,
                 parametric_convergence, maxnewton, false, &elapsed, &total_iter, &log_likelihood, NULL, NULL,
                 adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
         }
         else
         {
             finalProb = EM_Algorithm(
-                &iterX, &iterW, &iterV, &AlphaR, &BetaR, maxiter, maxtime, ll_threshold, param_threshold,
+                &iterX, &iterW, &iterV, iterT_ptr, &thetaR, maxiter, maxtime, ll_threshold, param_threshold,
                 parametric_convergence, maxnewton, false, &elapsed, &total_iter, &log_likelihood, NULL, NULL,
-                adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
+                adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL, false);
 
             if (use_separate_directions)
             {
-                AlphaInvR = createMatrix(iterX.cols, iterW.cols - 1);
-                BetaInvR = createMatrix(iterW.cols - 1, iterV.cols);
+                thetaInvR = createMatrix(theta_inv_size, 1);
                 finalProbInv = EM_Algorithm(
-                    &iterW, &iterX, &iterV, &AlphaInvR, &BetaInvR, maxiter, maxtime, ll_threshold,
+                    &iterW, &iterX, &iterV, iterT_ptr, &thetaInvR, maxiter, maxtime, ll_threshold,
                     param_threshold, parametric_convergence, maxnewton, false, &elapsed, &total_iter,
                     &log_likelihood, NULL, NULL,
-                    adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
+                    adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL, true);
             }
         }
 
         // Sum each value so later we can get the mean
-        for (int g = 0; g < AlphaR.rows; g++)
-        {
-            for (int c = 0; c < AlphaR.cols; c++)
-            {
-                MATRIX_AT(sumMatAlpha, g, c) += MATRIX_AT(AlphaR, g, c);
-            }
-        }
-        resultsAlpha[i] = AlphaR;
-
-        for (int c = 0; c < BetaR.rows; c++)
-        {
-            for (int a = 0; a < BetaR.cols; a++)
-            {
-                MATRIX_AT(sumMatBeta, c, a) += MATRIX_AT(BetaR, c, a);
-            }
-        }
-        resultsBeta[i] = BetaR;
+        for (int j = 0; j < thetaR.rows; j++)
+            MATRIX_AT(sumTheta, j, 0) += MATRIX_AT(thetaR, j, 0);
+        resultsTheta[i] = thetaR;
 
         if (use_separate_directions)
         {
-            for (int c = 0; c < AlphaInvR.rows; c++)
-            {
-                for (int g = 0; g < AlphaInvR.cols; g++)
-                {
-                    MATRIX_AT(sumMatAlphaInv, c, g) += MATRIX_AT(AlphaInvR, c, g);
-                }
-            }
-            resultsAlphaInv[i] = AlphaInvR;
-
-            for (int g = 0; g < BetaInvR.rows; g++)
-            {
-                for (int a = 0; a < BetaInvR.cols; a++)
-                {
-                    MATRIX_AT(sumMatBetaInv, g, a) += MATRIX_AT(BetaInvR, g, a);
-                }
-            }
-            resultsBetaInv[i] = BetaInvR;
+            for (int j = 0; j < thetaInvR.rows; j++)
+                MATRIX_AT(sumThetaInv, j, 0) += MATRIX_AT(thetaInvR, j, 0);
+            resultsThetaInv[i] = thetaInvR;
         }
 
         // ---- Release loop allocated variables ---- //
         if (finalProb != NULL)
         {
-            for (int b = 0; b < iterV.rows; b++)
+            for (int b = 0; b < iterX.rows; b++)
             {
                 freeMatrix(&finalProb[b]);
             }
@@ -309,7 +283,7 @@ sampling:
         }
         if (finalProbInv != NULL)
         {
-            for (int b = 0; b < iterV.rows; b++)
+            for (int b = 0; b < iterX.rows; b++)
             {
                 freeMatrix(&finalProbInv[b]);
             }
@@ -317,59 +291,34 @@ sampling:
         }
         freeMatrix(&iterX);
         freeMatrix(&iterW);
-        freeMatrix(&iterV);
+        if (V->cols > 0)
+            freeMatrix(&iterV);
+        if (At > 0)
+            freeMatrix(&iterT);
         // ---...--- //
     }
 
-    *sdAlpha = standardDeviations(resultsAlpha, &sumMatAlpha, bootiter);
-    *sdBeta = standardDeviations(resultsBeta, &sumMatBeta, bootiter);
+    *sdTheta = standardDeviations(resultsTheta, &sumTheta, bootiter);
     if (use_separate_directions)
-    {
-        *sdAlphaInv = standardDeviations(resultsAlphaInv, &sumMatAlphaInv, bootiter);
-        *sdBetaInv = standardDeviations(resultsBetaInv, &sumMatBetaInv, bootiter);
-    }
+        *sdThetaInv = standardDeviations(resultsThetaInv, &sumThetaInv, bootiter);
 
     if (verbose)
-    {
-        Rprintf("Bootstrapping finished!\nThe estimated standard deviation matrix for alpha is:\n");
-        printMatrix(sdAlpha);
-        Rprintf("The estimated standard deviation matrix for beta is:\n");
-        printMatrix(sdBeta);
-        if (use_separate_directions)
-        {
-            Rprintf("The estimated standard deviation matrix for reverse alpha is:\n");
-            printMatrix(sdAlphaInv);
-            Rprintf("The estimated standard deviation matrix for reverse beta is:\n");
-            printMatrix(sdBetaInv);
-        }
-    }
+        Rprintf("Bootstrapping finished!\n");
 
     Free(indices);
-    freeMatrix(&sumMatAlpha);
-    freeMatrix(&sumMatBeta);
+    freeMatrix(&sumTheta);
     if (use_separate_directions)
-    {
-        freeMatrix(&sumMatAlphaInv);
-        freeMatrix(&sumMatBetaInv);
-    }
+        freeMatrix(&sumThetaInv);
 
     for (int i = 0; i < bootiter; i++)
     {
-        freeMatrix(&resultsAlpha[i]);
-        freeMatrix(&resultsBeta[i]);
+        freeMatrix(&resultsTheta[i]);
         if (use_separate_directions)
-        {
-            freeMatrix(&resultsAlphaInv[i]);
-            freeMatrix(&resultsBetaInv[i]);
-        }
+            freeMatrix(&resultsThetaInv[i]);
     }
-    Free(resultsAlpha);
-    Free(resultsBeta);
+    Free(resultsTheta);
     if (use_separate_directions)
-    {
-        Free(resultsAlphaInv);
-        Free(resultsBetaInv);
-    }
+        Free(resultsThetaInv);
 }
 /**
  *  Returns an array of col-major matrices with bootstrapped matrices.

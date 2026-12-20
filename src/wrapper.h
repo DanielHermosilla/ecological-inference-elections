@@ -130,22 +130,22 @@ Rcpp::List bootstrapAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatri
 /**
  * @brief Runs the parametric EM algorithm.
  *
- * Given X, W, V, alpha and beta, it estimates the parametric multinomial model parameters
+ * Given X, W, the covariates V and T, and the starting parameters, it estimates the parametric multinomial model parameters
  * and returns the ballot-box probabilities.
  */
 Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                 Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
-                                 Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
+                                 Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
+                                 Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations,
                                  Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold,
                                  Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
                                  Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose,
-                                 Rcpp::String LP_method, Rcpp::LogicalVector project_every,
-                                 Rcpp::String em_method, Rcpp::String monte_method,
-                                 Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter);
+                                 Rcpp::String LP_method, Rcpp::LogicalVector project_every, Rcpp::String em_method,
+                                 Rcpp::String monte_method, Rcpp::NumericVector monte_error,
+                                 Rcpp::IntegerVector monte_iter, Rcpp::LogicalVector reverse);
 
 Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                          Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
-                                          Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
+                                          Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
+                                          Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations,
                                           Rcpp::NumericVector maximum_seconds,
                                           Rcpp::NumericVector log_stopping_threshold,
                                           Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
@@ -157,15 +157,14 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
 /**
  * @brief Runs the parametric bootstrapping routine.
  *
- * It estimates the standard deviations for alpha and beta across bootstrap samples.
+ * It estimates the standard deviations of the parameters across bootstrap samples.
  */
 Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                  Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
-                                  Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
+                                  Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
+                                  Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations,
                                   Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds,
                                   Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold,
-                                  Rcpp::String parametric_convergence,
-                                  Rcpp::IntegerVector maximum_newton,
+                                  Rcpp::String parametric_convergence, Rcpp::IntegerVector maximum_newton,
                                   Rcpp::LogicalVector verbose, Rcpp::String LP_method,
                                   Rcpp::LogicalVector project_every, Rcpp::String em_method,
                                   Rcpp::LogicalVector symmetric, Rcpp::String symmetric_weight_method);

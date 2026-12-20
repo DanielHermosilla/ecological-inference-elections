@@ -67,6 +67,22 @@ static void releaseMatrix(Matrix *mat)
     mat->cols = 0;
 }
 
+// R arrays have column-major layout; T[b, g, a] is row b + B * g of this matrix.
+static Matrix convertGroupAttributes(const Rcpp::NumericVector &values, int ballots, int groups)
+{
+    Matrix result = {NULL, 0, 0};
+    if (values.size() == 0)
+        return result;
+    Rcpp::IntegerVector dims = values.attr("dim");
+    if (dims.size() != 3 || dims[0] != ballots || dims[1] != groups || dims[2] < 1)
+        Rcpp::stop("T must have dimensions (ballot boxes, groups, covariates).");
+    result.rows = ballots * groups;
+    result.cols = dims[2];
+    result.data = Calloc((size_t)result.rows * result.cols, double);
+    std::memcpy(result.data, values.begin(), (size_t)result.rows * result.cols * sizeof(double));
+    return result;
+}
+
 // ---- Helper Function: Initialize QMethodInput ---- //
 QMethodInput initializeQMethodInput(const std::string &EMAlg, int samples, int step_size, int monte_iter,
                                     double monte_error, int miniterations, const std::string &monte_method,
@@ -297,17 +313,21 @@ Rcpp::List bootstrapAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatri
     return Rcpp::List::create(Rcpp::_["sd"] = output, Rcpp::_["avg_prob"] = avg_output);
 }
 
-// ---- Run Parametric EM Algorithm ---- //
-// [[Rcpp::export]]
-Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                 Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
-                                 Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
-                                 Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold,
-                                 Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
-                                 Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose,
-                                 Rcpp::String LP_method, Rcpp::LogicalVector project_every,
-                                 Rcpp::String em_method, Rcpp::String monte_method,
-                                 Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter)
+// ---- Data shared by the parametric entry points ---- //
+struct ParametricData
+{
+    Matrix X;
+    Matrix W;
+    Matrix V;
+    Matrix T;
+    Matrix *T_ptr; // NULL when there are no T covariates
+};
+
+// `t_groups` is the number of groups indexing T: the columns of W, or of X in the reverse direction.
+static ParametricData convertParametricData(const Rcpp::NumericMatrix &candidate_matrix,
+                                            const Rcpp::NumericMatrix &group_matrix,
+                                            const Rcpp::NumericMatrix &attribute_matrix,
+                                            const Rcpp::NumericVector &group_attributes, int t_groups)
 {
     if (candidate_matrix.nrow() == 0 || candidate_matrix.ncol() == 0)
         Rcpp::stop("Error: X matrix has zero dimensions!");
@@ -315,14 +335,83 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
     if (group_matrix.nrow() == 0 || group_matrix.ncol() == 0)
         Rcpp::stop("Error: W matrix has zero dimensions!");
 
-    if (attribute_matrix.nrow() == 0 || attribute_matrix.ncol() == 0)
-        Rcpp::stop("Error: V matrix has zero dimensions!");
+    ParametricData data;
+    data.T = convertGroupAttributes(group_attributes, group_matrix.nrow(), t_groups);
+    data.X = convertToMatrix(candidate_matrix);
+    data.W = convertToMatrix(group_matrix);
+    // A model without V has zero columns: createMatrix() and Calloc(0) must not be reached
+    data.V = attribute_matrix.ncol() > 0 ? convertToMatrix(attribute_matrix)
+                                         : Matrix{NULL, group_matrix.nrow(), 0};
+    data.T_ptr = data.T.cols > 0 ? &data.T : NULL;
+    return data;
+}
 
-    Matrix XR = convertToMatrix(candidate_matrix);
-    Matrix WR = convertToMatrix(group_matrix);
-    Matrix VR = convertToMatrix(attribute_matrix);
-    Matrix AlphaR = convertToMatrix(alpha);
-    Matrix BetaR = convertToMatrix(beta);
+static void releaseParametricData(ParametricData *data)
+{
+    releaseMatrix(&data->X);
+    releaseMatrix(&data->W);
+    releaseMatrix(&data->V);
+    if (data->T.cols > 0)
+        releaseMatrix(&data->T);
+}
+
+static Matrix convertTheta(const Rcpp::NumericVector &theta)
+{
+    Matrix result = {NULL, static_cast<int>(theta.size()), 1};
+    result.data = Calloc(theta.size(), double);
+    std::memcpy(result.data, theta.begin(), theta.size() * sizeof(double));
+    return result;
+}
+
+static void releaseQMethodStrings(QMethodInput *params)
+{
+    if (params->simulationMethod != nullptr)
+        free((void *)params->simulationMethod);
+    if (params->prob_cond != nullptr)
+        free((void *)params->prob_cond);
+    if (params->symmetric_weight_method != nullptr)
+        free((void *)params->symmetric_weight_method);
+}
+
+// Copies an array of `units` rows x cols matrices into a rows x cols x units array and releases it. NULL gives zeros.
+static Rcpp::NumericVector consumeMatrixArray(Matrix *matrices, int rows, int cols, int units)
+{
+    Rcpp::NumericVector cube(rows * cols * units);
+    cube.attr("dim") = Rcpp::IntegerVector::create(rows, cols, units);
+    if (matrices == NULL)
+        return cube;
+    for (int s = 0; s < units; ++s)
+    {
+        std::memcpy(cube.begin() + (R_xlen_t)s * rows * cols, matrices[s].data, sizeof(double) * rows * cols);
+        freeMatrix(&matrices[s]);
+    }
+    Free(matrices);
+    return cube;
+}
+
+static Rcpp::NumericVector consumeTheta(Matrix *theta)
+{
+    Rcpp::NumericVector result(theta->rows);
+    std::memcpy(result.begin(), theta->data, sizeof(double) * theta->rows);
+    releaseMatrix(theta);
+    return result;
+}
+
+// ---- Run Parametric EM Algorithm ---- //
+// [[Rcpp::export]]
+Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
+                                 Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
+                                 Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations,
+                                 Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold,
+                                 Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
+                                 Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose,
+                                 Rcpp::String LP_method, Rcpp::LogicalVector project_every, Rcpp::String em_method,
+                                 Rcpp::String monte_method, Rcpp::NumericVector monte_error,
+                                 Rcpp::IntegerVector monte_iter, Rcpp::LogicalVector reverse)
+{
+    ParametricData data = convertParametricData(candidate_matrix, group_matrix, attribute_matrix, group_attributes,
+                                                reverse[0] ? candidate_matrix.ncol() : group_matrix.ncol());
+    Matrix thetaR = convertTheta(theta);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
     std::string parametricConvergence = parametric_convergence;
@@ -336,83 +425,35 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
     double logLikelihood = 0.0;
     Matrix *condProbMat = NULL;
     Matrix *expectedMat = NULL;
-    Matrix *finalProb =
-        EM_Algorithm(&XR, &WR, &VR, &AlphaR, &BetaR, maximum_iterations[0], maximum_seconds[0],
-                     log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(), maximum_newton[0],
-                     verbose[0], &elapsed, &total_iter, &logLikelihood,
-                     &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(),
-                     &inputParams);
+    Matrix *finalProb = EM_Algorithm(
+        &data.X, &data.W, &data.V, data.T_ptr, &thetaR, maximum_iterations[0], maximum_seconds[0],
+        log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(), maximum_newton[0], verbose[0],
+        &elapsed, &total_iter, &logLikelihood, &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(),
+        project_every[0], EMAlg.c_str(), &inputParams, reverse[0]);
 
-    // ---- Build the probability array (g x c x b) ---- //
-    int S = VR.rows;
-    int R = finalProb[0].rows;
-    int C = finalProb[0].cols;
+    // ---- Build the (g x c x b) arrays ---- //
+    const int B = group_matrix.nrow();
+    const int G = group_matrix.ncol();
+    const int C = candidate_matrix.ncol();
+    Rcpp::NumericVector probArr = consumeMatrixArray(finalProb, G, C, B);
+    Rcpp::NumericVector condProb = consumeMatrixArray(condProbMat, G, C, B);
+    Rcpp::NumericVector expectedOut = consumeMatrixArray(expectedMat, G, C, B);
+    Rcpp::NumericVector thetaOut = consumeTheta(&thetaR);
 
-    Rcpp::NumericVector probArr(R * C * S);
-    probArr.attr("dim") = Rcpp::IntegerVector::create(R, C, S);
-
-    Rcpp::NumericVector condProb(R * C * S);
-    condProb.attr("dim") = Rcpp::IntegerVector::create(R, C, S);
-
-    Rcpp::NumericVector expectedOut(R * C * S);
-    expectedOut.attr("dim") = Rcpp::IntegerVector::create(R, C, S);
-
-    for (int s = 0; s < S; ++s)
-    {
-        for (int i = 0; i < R; ++i)
-        {
-            for (int j = 0; j < C; ++j)
-            {
-                int idx = i + R * (j + C * s);
-                probArr[idx] = MATRIX_AT(finalProb[s], i, j);
-                if (condProbMat != NULL)
-                    condProb[idx] = MATRIX_AT(condProbMat[s], i, j);
-                if (expectedMat != NULL)
-                    expectedOut[idx] = MATRIX_AT(expectedMat[s], i, j);
-            }
-        }
-        freeMatrix(&finalProb[s]);
-        if (condProbMat != NULL)
-            freeMatrix(&condProbMat[s]);
-        if (expectedMat != NULL)
-            freeMatrix(&expectedMat[s]);
-    }
-    Free(finalProb);
-    if (condProbMat != NULL)
-        Free(condProbMat);
-    if (expectedMat != NULL)
-        Free(expectedMat);
-
-    // ---- Copy out final alpha and beta ---- //
-    Rcpp::NumericMatrix Ralpha(AlphaR.rows, AlphaR.cols);
-    std::memcpy(Ralpha.begin(), AlphaR.data, sizeof(double) * AlphaR.rows * AlphaR.cols);
-
-    Rcpp::NumericMatrix Rbeta(BetaR.rows, BetaR.cols);
-    std::memcpy(Rbeta.begin(), BetaR.data, sizeof(double) * BetaR.rows * BetaR.cols);
-
-    releaseMatrix(&XR);
-    releaseMatrix(&WR);
-    releaseMatrix(&VR);
-    releaseMatrix(&AlphaR);
-    releaseMatrix(&BetaR);
-    if (inputParams.simulationMethod != nullptr)
-        free((void *)inputParams.simulationMethod);
-    if (inputParams.prob_cond != nullptr)
-        free((void *)inputParams.prob_cond);
-    if (inputParams.symmetric_weight_method != nullptr)
-        free((void *)inputParams.symmetric_weight_method);
+    releaseParametricData(&data);
+    releaseQMethodStrings(&inputParams);
 
     return Rcpp::List::create(Rcpp::_["prob"] = probArr, Rcpp::_["cond_prob"] = condProb,
-                              Rcpp::_["expected_outcome"] = expectedOut, Rcpp::_["alpha"] = Ralpha,
-                              Rcpp::_["beta"] = Rbeta, Rcpp::_["time"] = elapsed, Rcpp::_["iter"] = total_iter,
+                              Rcpp::_["expected_outcome"] = expectedOut, Rcpp::_["theta"] = thetaOut,
+                              Rcpp::_["time"] = elapsed, Rcpp::_["iter"] = total_iter,
                               Rcpp::_["logLik"] = logLikelihood);
 }
 
 // ---- Run Joint Symmetric Parametric EM Algorithm ---- //
 // [[Rcpp::export]]
 Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                          Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
-                                          Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
+                                          Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
+                                          Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations,
                                           Rcpp::NumericVector maximum_seconds,
                                           Rcpp::NumericVector log_stopping_threshold,
                                           Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
@@ -421,20 +462,9 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
                                           Rcpp::String em_method, Rcpp::String monte_method,
                                           Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter)
 {
-    if (candidate_matrix.nrow() == 0 || candidate_matrix.ncol() == 0)
-        Rcpp::stop("Error: X matrix has zero dimensions!");
-
-    if (group_matrix.nrow() == 0 || group_matrix.ncol() == 0)
-        Rcpp::stop("Error: W matrix has zero dimensions!");
-
-    if (attribute_matrix.nrow() == 0 || attribute_matrix.ncol() == 0)
-        Rcpp::stop("Error: V matrix has zero dimensions!");
-
-    Matrix XR = convertToMatrix(candidate_matrix);
-    Matrix WR = convertToMatrix(group_matrix);
-    Matrix VR = convertToMatrix(attribute_matrix);
-    Matrix AlphaR = convertToMatrix(alpha);
-    Matrix BetaR = convertToMatrix(beta);
+    ParametricData data = convertParametricData(candidate_matrix, group_matrix, attribute_matrix, group_attributes,
+                                                group_matrix.ncol());
+    Matrix thetaR = convertTheta(theta);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
     std::string parametricConvergence = parametric_convergence;
@@ -449,153 +479,63 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
     Matrix *condProbMat = NULL;
     Matrix *expectedMat = NULL;
     Matrix *finalProb = EM_Algorithm_Symmetric(
-        &XR, &WR, &VR, &AlphaR, &BetaR, maximum_iterations[0], maximum_seconds[0], log_stopping_threshold[0],
-        param_threshold[0], parametricConvergence.c_str(), maximum_newton[0], verbose[0], &elapsed, &total_iter,
-        &logLikelihood, &condProbMat, &expectedMat,
-        adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(), &inputParams);
+        &data.X, &data.W, &data.V, data.T_ptr, &thetaR, maximum_iterations[0], maximum_seconds[0],
+        log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(), maximum_newton[0], verbose[0],
+        &elapsed, &total_iter, &logLikelihood, &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(),
+        project_every[0], EMAlg.c_str(), &inputParams);
 
-    int S = VR.rows;
-    int R = finalProb[0].rows;
-    int C = finalProb[0].cols;
+    // ---- Build the (g x c x b) arrays ---- //
+    const int B = group_matrix.nrow();
+    const int G = group_matrix.ncol();
+    const int C = candidate_matrix.ncol();
+    Rcpp::NumericVector probArr = consumeMatrixArray(finalProb, G, C, B);
+    Rcpp::NumericVector condProb = consumeMatrixArray(condProbMat, G, C, B);
+    Rcpp::NumericVector expectedOut = consumeMatrixArray(expectedMat, G, C, B);
+    Rcpp::NumericVector thetaOut = consumeTheta(&thetaR);
 
-    Rcpp::NumericVector probArr(R * C * S);
-    probArr.attr("dim") = Rcpp::IntegerVector::create(R, C, S);
-
-    Rcpp::NumericVector condProb(R * C * S);
-    condProb.attr("dim") = Rcpp::IntegerVector::create(R, C, S);
-
-    Rcpp::NumericVector expectedOut(R * C * S);
-    expectedOut.attr("dim") = Rcpp::IntegerVector::create(R, C, S);
-
-    for (int s = 0; s < S; ++s)
-    {
-        for (int i = 0; i < R; ++i)
-        {
-            for (int j = 0; j < C; ++j)
-            {
-                int idx = i + R * (j + C * s);
-                probArr[idx] = MATRIX_AT(finalProb[s], i, j);
-                if (condProbMat != NULL)
-                    condProb[idx] = MATRIX_AT(condProbMat[s], i, j);
-                if (expectedMat != NULL)
-                    expectedOut[idx] = MATRIX_AT(expectedMat[s], i, j);
-            }
-        }
-        freeMatrix(&finalProb[s]);
-        if (condProbMat != NULL)
-            freeMatrix(&condProbMat[s]);
-        if (expectedMat != NULL)
-            freeMatrix(&expectedMat[s]);
-    }
-    Free(finalProb);
-    if (condProbMat != NULL)
-        Free(condProbMat);
-    if (expectedMat != NULL)
-        Free(expectedMat);
-
-    Rcpp::NumericMatrix Ralpha(AlphaR.rows, AlphaR.cols);
-    std::memcpy(Ralpha.begin(), AlphaR.data, sizeof(double) * AlphaR.rows * AlphaR.cols);
-
-    Rcpp::NumericMatrix Rbeta(BetaR.rows, BetaR.cols);
-    std::memcpy(Rbeta.begin(), BetaR.data, sizeof(double) * BetaR.rows * BetaR.cols);
-
-    releaseMatrix(&XR);
-    releaseMatrix(&WR);
-    releaseMatrix(&VR);
-    releaseMatrix(&AlphaR);
-    releaseMatrix(&BetaR);
-    if (inputParams.simulationMethod != nullptr)
-        free((void *)inputParams.simulationMethod);
-    if (inputParams.prob_cond != nullptr)
-        free((void *)inputParams.prob_cond);
-    if (inputParams.symmetric_weight_method != nullptr)
-        free((void *)inputParams.symmetric_weight_method);
+    releaseParametricData(&data);
+    releaseQMethodStrings(&inputParams);
 
     return Rcpp::List::create(Rcpp::_["prob"] = probArr, Rcpp::_["cond_prob"] = condProb,
-                              Rcpp::_["expected_outcome"] = expectedOut, Rcpp::_["alpha"] = Ralpha,
-                              Rcpp::_["beta"] = Rbeta, Rcpp::_["time"] = elapsed, Rcpp::_["iter"] = total_iter,
+                              Rcpp::_["expected_outcome"] = expectedOut, Rcpp::_["theta"] = thetaOut,
+                              Rcpp::_["time"] = elapsed, Rcpp::_["iter"] = total_iter,
                               Rcpp::_["logLik"] = logLikelihood);
 }
 
 // ---- Run Parametric Bootstrapping Algorithm ---- //
 // [[Rcpp::export]]
 Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                  Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
-                                  Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
+                                  Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
+                                  Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations,
                                   Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds,
                                   Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold,
-                                  Rcpp::String parametric_convergence,
-                                  Rcpp::IntegerVector maximum_newton,
+                                  Rcpp::String parametric_convergence, Rcpp::IntegerVector maximum_newton,
                                   Rcpp::LogicalVector verbose, Rcpp::String LP_method,
                                   Rcpp::LogicalVector project_every, Rcpp::String em_method,
                                   Rcpp::LogicalVector symmetric, Rcpp::String symmetric_weight_method)
 {
-    if (candidate_matrix.nrow() == 0 || candidate_matrix.ncol() == 0)
-        Rcpp::stop("Error: X matrix has zero dimensions!");
-
-    if (group_matrix.nrow() == 0 || group_matrix.ncol() == 0)
-        Rcpp::stop("Error: W matrix has zero dimensions!");
-
-    if (attribute_matrix.nrow() == 0 || attribute_matrix.ncol() == 0)
-        Rcpp::stop("Error: V matrix has zero dimensions!");
-
-    Matrix XR = convertToMatrix(candidate_matrix);
-    Matrix WR = convertToMatrix(group_matrix);
-    Matrix VR = convertToMatrix(attribute_matrix);
-    Matrix AlphaR = convertToMatrix(alpha);
-    Matrix BetaR = convertToMatrix(beta);
+    ParametricData data =
+        convertParametricData(candidate_matrix, group_matrix, attribute_matrix, group_attributes, group_matrix.ncol());
+    Matrix thetaR = convertTheta(theta);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
     std::string parametricConvergence = parametric_convergence;
     std::string symmetricWeightMethod = symmetric_weight_method;
 
-    Matrix sdAlpha = {NULL, 0, 0};
-    Matrix sdBeta = {NULL, 0, 0};
-    Matrix sdAlphaInv = {NULL, 0, 0};
-    Matrix sdBetaInv = {NULL, 0, 0};
-
-    bootstrapParametric(&XR, &WR, &VR, &AlphaR, &BetaR, nboot[0], maximum_iterations[0], maximum_seconds[0],
-                        log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(),
-                        maximum_newton[0], verbose[0], &sdAlpha, &sdBeta,
-                        &sdAlphaInv, &sdBetaInv,
+    Matrix sdTheta = {NULL, 0, 0};
+    Matrix sdThetaInv = {NULL, 0, 0};
+    bootstrapParametric(&data.X, &data.W, &data.V, data.T_ptr, &thetaR, nboot[0], maximum_iterations[0],
+                        maximum_seconds[0], log_stopping_threshold[0], param_threshold[0],
+                        parametricConvergence.c_str(), maximum_newton[0], verbose[0], &sdTheta, &sdThetaInv,
                         adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(), symmetric[0],
                         symmetricWeightMethod.c_str());
 
-    // ---- Convert outputs to R matrices ---- //
-    Rcpp::NumericMatrix RsdAlpha(sdAlpha.rows, sdAlpha.cols);
-    std::memcpy(RsdAlpha.begin(), sdAlpha.data, sizeof(double) * sdAlpha.rows * sdAlpha.cols);
+    Rcpp::List result = Rcpp::List::create(Rcpp::_["sd_theta"] = consumeTheta(&sdTheta));
+    if (sdThetaInv.data != NULL)
+        result["sd_theta_inv"] = consumeTheta(&sdThetaInv);
 
-    Rcpp::NumericMatrix RsdBeta(sdBeta.rows, sdBeta.cols);
-    std::memcpy(RsdBeta.begin(), sdBeta.data, sizeof(double) * sdBeta.rows * sdBeta.cols);
-
-    Rcpp::List result = Rcpp::List::create(
-        Rcpp::_["sd_alpha"] = RsdAlpha,
-        Rcpp::_["sd_beta"] = RsdBeta);
-    if (sdAlphaInv.data != NULL)
-    {
-        Rcpp::NumericMatrix RsdAlphaInv(sdAlphaInv.rows, sdAlphaInv.cols);
-        std::memcpy(RsdAlphaInv.begin(), sdAlphaInv.data, sizeof(double) * sdAlphaInv.rows * sdAlphaInv.cols);
-        result["sd_alpha_inv"] = RsdAlphaInv;
-    }
-    if (sdBetaInv.data != NULL)
-    {
-        Rcpp::NumericMatrix RsdBetaInv(sdBetaInv.rows, sdBetaInv.cols);
-        std::memcpy(RsdBetaInv.begin(), sdBetaInv.data, sizeof(double) * sdBetaInv.rows * sdBetaInv.cols);
-        result["sd_beta_inv"] = RsdBetaInv;
-    }
-
-    freeMatrix(&sdAlpha);
-    freeMatrix(&sdBeta);
-    if (sdAlphaInv.data != NULL)
-        freeMatrix(&sdAlphaInv);
-    if (sdBetaInv.data != NULL)
-        freeMatrix(&sdBetaInv);
-    releaseMatrix(&XR);
-    releaseMatrix(&WR);
-    releaseMatrix(&VR);
-    releaseMatrix(&AlphaR);
-    releaseMatrix(&BetaR);
-
+    releaseMatrix(&thetaR);
+    releaseParametricData(&data);
     return result;
 }
 
