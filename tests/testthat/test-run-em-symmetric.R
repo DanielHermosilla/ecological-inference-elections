@@ -95,8 +95,8 @@ test_that("run_em symmetric uses joint by default in parametric mode", {
     expect_equal(dim(fit$prob), c(ncol(sim$W), ncol(sim$X), nrow(sim$X)))
     expect_equal(dim(fit$cond_prob), c(ncol(sim$W), ncol(sim$X), nrow(sim$X)))
     expect_equal(dim(fit$expected_outcome), c(ncol(sim$W), ncol(sim$X), nrow(sim$X)))
-    expect_equal(dim(fit$beta), c(ncol(sim$W), ncol(sim$X) - 1))
-    expect_equal(dim(fit$alpha), c(ncol(sim$X) - 1, ncol(sim$V)))
+    expect_equal(dim(fit$alpha), c(ncol(sim$W), ncol(sim$X) - 1))
+    expect_equal(dim(fit$beta), c(ncol(sim$X) - 1, ncol(sim$V)))
 
     expect_prob_array(fit$prob)
     expect_prob_array(fit$cond_prob)
@@ -129,10 +129,10 @@ test_that("run_em symmetric average preserves legacy parametric inverse outputs"
     expect_true(is.array(fit$prob_inv))
     expect_true(is.array(fit$cond_prob_inv))
     expect_true(is.array(fit$expected_outcome_inv))
-    expect_equal(dim(fit$beta), c(ncol(sim$W), ncol(sim$X) - 1))
-    expect_equal(dim(fit$alpha), c(ncol(sim$X) - 1, ncol(sim$V)))
-    expect_equal(dim(fit$beta_inv), c(ncol(sim$X), ncol(sim$W) - 1))
-    expect_equal(dim(fit$alpha_inv), c(ncol(sim$W) - 1, ncol(sim$V)))
+    expect_equal(dim(fit$alpha), c(ncol(sim$W), ncol(sim$X) - 1))
+    expect_equal(dim(fit$beta), c(ncol(sim$X) - 1, ncol(sim$V)))
+    expect_equal(dim(fit$alpha_inv), c(ncol(sim$X), ncol(sim$W) - 1))
+    expect_equal(dim(fit$beta_inv), c(ncol(sim$W) - 1, ncol(sim$V)))
     expect_equal(dim(fit$prob_inv), c(ncol(sim$X), ncol(sim$W), nrow(sim$X)))
     expect_equal(dim(fit$cond_prob_inv), c(ncol(sim$X), ncol(sim$W), nrow(sim$X)))
 
@@ -164,12 +164,12 @@ test_that("run_em keeps directional coefficients for every non-joint parametric 
             maxtime = 2
         )
 
-        expect_equal(dim(fit$beta), c(2, 2), info = weight_method)
         expect_equal(dim(fit$alpha), c(2, 2), info = weight_method)
-        expect_equal(dim(fit$beta_inv), c(3, 1), info = weight_method)
-        expect_equal(dim(fit$alpha_inv), c(1, 2), info = weight_method)
-        expect_true(all(is.finite(fit$beta_inv)), info = weight_method)
+        expect_equal(dim(fit$beta), c(2, 2), info = weight_method)
+        expect_equal(dim(fit$alpha_inv), c(3, 1), info = weight_method)
+        expect_equal(dim(fit$beta_inv), c(1, 2), info = weight_method)
         expect_true(all(is.finite(fit$alpha_inv)), info = weight_method)
+        expect_true(all(is.finite(fit$beta_inv)), info = weight_method)
     }
 })
 

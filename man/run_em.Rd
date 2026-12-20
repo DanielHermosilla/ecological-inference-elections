@@ -32,8 +32,8 @@ run_em(
   adjust_prob_cond_every = FALSE,
   maxnewton = 1,
   parametric_convergence = "global_probability",
-  beta_init = NULL,
   alpha_init = NULL,
+  beta_init = NULL,
   scale_factor = 1,
   symmetric = FALSE,
   symmetric_weight_method = "joint",
@@ -132,9 +132,9 @@ samples for the \code{mvn_cdf} method. The default value is \code{5000}. This ar
 \item \code{"log_likelihood"}: ignores \code{param_threshold} and stops when the log-likelihood does not increase.
 }}
 
-\item{beta_init}{Optional \verb{g x (c-1)} matrix of initial group coefficients. Ignored if no covariates are provided (i.e., \code{V = NULL}).}
+\item{alpha_init}{Optional \verb{g x (c-1)} matrix of initial group coefficients. Ignored if no covariates are provided (i.e., \code{V = NULL}).}
 
-\item{alpha_init}{Optional \verb{(c-1) x a} matrix of initial attribute coefficients used for initialization. Ignored if no covariates are provided (\code{V = NULL}).}
+\item{beta_init}{Optional \verb{(c-1) x a} matrix of initial attribute coefficients used for initialization. Ignored if no covariates are provided (\code{V = NULL}).}
 
 \item{scale_factor}{An optional numeric value used to scale down the \code{X} and \code{W} matrices before executing the EM algorithm. This scaling can help improve performance when dealing with large vote counts. For example if \code{scale_factor = 2} all elements of \code{X} and \code{W} are divided by two and rounded. The default value is \code{1}, which means no scaling is applied. In case the scaling results in mismatch between \code{W} and \code{X}, ensure that \code{allow_mismatch = TRUE}.}
 
@@ -158,6 +158,8 @@ given the observed outcome at the particular ballot-box.
 \item{expected_outcome}{
 A \verb{(g x c x b)} 3d-array with the expected votes cast for each ballot-box.
 }
+\item{alpha}{If \code{V} is supplied, the \verb{(g x (c-1))} matrix of group coefficients.}
+\item{beta}{If \code{V} is supplied, the \verb{((c-1) x a)} matrix of covariate coefficients.}
 \item{logLik}{The reported log-likelihood. For a non-symmetric fit, with or without \code{V},
 it is evaluated at the returned probabilities.}
 \item{iterations}{The total number of iterations performed by the EM algorithm.}
@@ -184,8 +186,8 @@ Furthermore, if \code{symmetric = TRUE}, the following additional attributes are
 \describe{
 \item{prob_inv}{The estimated probability matrix \verb{(c x g)}, obtained by swapping \code{X} and \code{W}, when the symmetric scheme performs an explicit reverse run (for example \code{"average"}, \code{"delta_ll"}, and \code{"mae_inverse"}).}
 \item{cond_prob_inv}{A \verb{(c x g x b)} 3d-array with the probability that at each ballot-box a voter of each candidate voted for each group, given the observed outcome at the particular ballot-box, when the symmetric scheme performs an explicit reverse run.}
-\item{beta_inv}{For parametric non-joint symmetric fits, the reverse-direction coefficient matrix \verb{(c x (g-1))}. The forward-direction coefficients remain in \code{beta}; the two matrices are not averaged.}
-\item{alpha_inv}{For parametric non-joint symmetric fits, the reverse-direction covariate coefficient matrix \verb{((g-1) x a)}. The forward-direction coefficients remain in \code{alpha}; the two matrices are not averaged.}
+\item{alpha_inv}{For parametric non-joint symmetric fits, the reverse-direction coefficient matrix \verb{(c x (g-1))}. The forward-direction coefficients remain in \code{alpha}; the two matrices are not averaged.}
+\item{beta_inv}{For parametric non-joint symmetric fits, the reverse-direction covariate coefficient matrix \verb{((g-1) x a)}. The forward-direction coefficients remain in \code{beta}; the two matrices are not averaged.}
 }
 If \code{symmetric_weight_method = "delta_ll"} and both \code{logLik} values are available, the object also includes \code{LL_ind}, \code{LL_rev_ind}, \code{dLL}, \code{dLL_rev}, \code{nu}, \code{nu_rev}, and \code{symmetric_weights}.
 If \code{symmetric_weight_method = "mae_inverse"}, the object also includes \code{err_forward}, \code{err_inverse}, and \code{symmetric_weights}.

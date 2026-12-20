@@ -79,8 +79,8 @@
 #'   \item{\code{W}}{A \code{(b x g)} matrix with voters' groups for each ballot-box.}
 #'   \item{\code{V}}{A \code{(b x a)} matrix with ballot-box attributes.}
 #'   \item{\code{real_prob}}{A \code{(g x c x b)} array with ballot-box probabilities.}
-#'   \item{\code{real_alpha}}{A \code{((c-1) x a)} matrix of true attribute parameters.}
-#'   \item{\code{real_beta}}{A \code{(g x (c-1))} matrix of true group parameters.}
+#'   \item{\code{real_alpha}}{A \code{(g x (c-1))} matrix of true group parameters.}
+#'   \item{\code{real_beta}}{A \code{((c-1) x a)} matrix of true attribute parameters.}
 #' }
 #'
 #' @references
@@ -183,12 +183,12 @@ simulate_election <- function(num_ballots,
         }
         num_voters <- ballot_voters[1]
 
-        alpha <- matrix(
+        beta <- matrix(
             rnorm((num_candidates - 1) * num_covariates),
             nrow = num_candidates - 1,
             ncol = num_covariates
         )
-        beta <- matrix(
+        alpha <- matrix(
             rnorm(num_groups * (num_candidates - 1)),
             nrow = num_groups,
             ncol = num_candidates - 1
@@ -215,7 +215,7 @@ simulate_election <- function(num_ballots,
         p_dgc <- array(0, dim = c(num_districts, num_groups, num_candidates))
         for (d in seq_len(num_districts)) {
             for (g in seq_len(num_groups)) {
-                u <- alpha %*% v_da[d, ] + beta[g, ]
+                u <- beta %*% v_da[d, ] + alpha[g, ]
                 u <- c(u, 0)
                 p_dgc[d, g, ] <- exp(u) / sum(exp(u))
             }

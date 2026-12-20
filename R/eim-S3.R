@@ -49,24 +49,24 @@ print.eim <- function(x, ...) {
         truncated_V <- (nrow(object$V) > 5)
         if (truncated_V) cat(".\n.\n.\n") else cat("\n")
 
-        if (!is.null(object$beta)) {
-            cat("Estimated beta parameters [g x (c-1)]:\n")
-            print(object$beta, drop = FALSE)
-            cat("\n")
-        }
         if (!is.null(object$alpha)) {
-            cat("Estimated alpha parameters [(c-1) x a]:\n")
+            cat("Estimated alpha parameters [g x (c-1)]:\n")
             print(object$alpha, drop = FALSE)
             cat("\n")
         }
-        if (!is.null(object$sd_beta)) {
-            cat("Standard deviation for beta [g x (c-1)]:\n")
-            print(object$sd_beta, drop = FALSE)
+        if (!is.null(object$beta)) {
+            cat("Estimated beta parameters [(c-1) x a]:\n")
+            print(object$beta, drop = FALSE)
             cat("\n")
         }
         if (!is.null(object$sd_alpha)) {
-            cat("Standard deviation for alpha [(c-1) x a]:\n")
+            cat("Standard deviation for alpha [g x (c-1)]:\n")
             print(object$sd_alpha, drop = FALSE)
+            cat("\n")
+        }
+        if (!is.null(object$sd_beta)) {
+            cat("Standard deviation for beta [(c-1) x a]:\n")
+            print(object$sd_beta, drop = FALSE)
             cat("\n")
         }
         # if (!is.null(object$prob)) {
@@ -155,11 +155,11 @@ summary.eim <- function(object, ...) {
         )
     }
 
-    if (!is.null(object$beta)) {
-        object_run_em_attr$beta <- object$beta
-    }
     if (!is.null(object$alpha)) {
         object_run_em_attr$alpha <- object$alpha
+    }
+    if (!is.null(object$beta)) {
+        object_run_em_attr$beta <- object$beta
     }
 
     # Display sd if the bootstrapping method has been called.
@@ -169,11 +169,11 @@ summary.eim <- function(object, ...) {
     if (!is.null(object$avg_prob)) {
         object_run_em_attr$avg_prob <- object$avg_prob
     }
-    if (!is.null(object$sd_beta)) {
-        object_run_em_attr$sd_beta <- object$sd_beta
-    }
     if (!is.null(object$sd_alpha)) {
         object_run_em_attr$sd_alpha <- object$sd_alpha
+    }
+    if (!is.null(object$sd_beta)) {
+        object_run_em_attr$sd_beta <- object$sd_beta
     }
 
     final_list <- c(object_core_attr, object_run_em_attr)

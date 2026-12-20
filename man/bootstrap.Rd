@@ -49,7 +49,7 @@ EM algorithm.}
 \value{
 Returns an \code{eim} object with the \code{sd} field containing the estimated standard deviations of the probabilities and the \code{avg_prob} field with the average bootstrapped probability matrix. If an \code{eim} object is provided, its attributes (see \link{run_em}) are retained in the returned object.
 
-For parametric models, it returns \code{sd_beta} and \code{sd_alpha} instead of \code{sd} and \code{avg_prob}. For non-joint symmetric parametric models, it additionally returns \code{sd_beta_inv} and \code{sd_alpha_inv}, computed from the reverse-direction coefficients across the same bootstrap samples. Directional coefficient matrices are never averaged.
+For parametric models, it returns \code{sd_alpha} and \code{sd_beta} instead of \code{sd} and \code{avg_prob}. For non-joint symmetric parametric models, it additionally returns \code{sd_alpha_inv} and \code{sd_beta_inv}, computed from the reverse-direction coefficients across the same bootstrap samples. Directional coefficient matrices are never averaged.
 
 The returned object records the active bootstrap symmetry controls in \code{bootstrap_symmetric} and \code{bootstrap_symmetric_weight_method}.
 }

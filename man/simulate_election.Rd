@@ -61,8 +61,8 @@ When \code{num_attributes} and \code{num_districts} are not zero, it returns:
 \item{\code{W}}{A \code{(b x g)} matrix with voters' groups for each ballot-box.}
 \item{\code{V}}{A \code{(b x a)} matrix with ballot-box attributes.}
 \item{\code{real_prob}}{A \code{(g x c x b)} array with ballot-box probabilities.}
-\item{\code{real_alpha}}{A \code{((c-1) x a)} matrix of true attribute parameters.}
-\item{\code{real_beta}}{A \code{(g x (c-1))} matrix of true group parameters.}
+\item{\code{real_alpha}}{A \code{(g x (c-1))} matrix of true group parameters.}
+\item{\code{real_beta}}{A \code{((c-1) x a)} matrix of true attribute parameters.}
 }
 }
 \description{

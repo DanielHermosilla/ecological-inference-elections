@@ -12,10 +12,10 @@ test_that("simulate_election returns parametric data", {
     expect_s3_class(sim, "eim")
     expect_true(is.matrix(sim$V))
     expect_equal(dim(sim$V), c(8, 2))
-    expect_true(is.matrix(sim$real_alpha))
     expect_true(is.matrix(sim$real_beta))
-    expect_equal(dim(sim$real_alpha), c(2, 2))
+    expect_true(is.matrix(sim$real_alpha))
     expect_equal(dim(sim$real_beta), c(2, 2))
+    expect_equal(dim(sim$real_alpha), c(2, 2))
 })
 
 test_that("run_em works in parametric mode", {
@@ -33,8 +33,8 @@ test_that("run_em works in parametric mode", {
     fit <- run_em(
         object = model,
         method = "mvn_pdf",
-        beta_init = sim$real_beta,
         alpha_init = sim$real_alpha,
+        beta_init = sim$real_beta,
         maxiter = 3,
         maxtime = 2,
         maxnewton = 1
@@ -43,8 +43,8 @@ test_that("run_em works in parametric mode", {
     expect_s3_class(fit, "eim")
     expect_true(is.array(fit$prob))
     expect_equal(dim(fit$prob), c(2, 3, 8))
-    expect_equal(dim(fit$beta), c(2, 2))
     expect_equal(dim(fit$alpha), c(2, 2))
+    expect_equal(dim(fit$beta), c(2, 2))
 })
 
 test_that("bootstrap works in parametric mode", {
@@ -63,18 +63,18 @@ test_that("bootstrap works in parametric mode", {
         object = model,
         nboot = 3,
         method = "mult",
-        beta = sim$real_beta,
         alpha = sim$real_alpha,
+        beta = sim$real_beta,
         maxiter = 3,
         maxtime = 2,
         maxnewton = 1
     )
 
     expect_s3_class(boot, "eim")
-    expect_true(is.matrix(boot$sd_beta))
     expect_true(is.matrix(boot$sd_alpha))
-    expect_equal(dim(boot$sd_beta), c(2, 2))
+    expect_true(is.matrix(boot$sd_beta))
     expect_equal(dim(boot$sd_alpha), c(2, 2))
+    expect_equal(dim(boot$sd_beta), c(2, 2))
 })
 
 test_that("parametric run_em supports mvn methods", {
@@ -116,8 +116,8 @@ test_that("parametric run_em supports mvn methods", {
     expect_true(all(is.finite(fit_cdf$cond_prob)))
     expect_equal(unname(apply(fit_pdf$cond_prob, c(1, 3), sum)), matrix(1, 2, 6), tolerance = 1e-6)
     expect_equal(unname(apply(fit_cdf$cond_prob, c(1, 3), sum)), matrix(1, 2, 6), tolerance = 1e-6)
-    expect_equal(dim(fit_pdf$beta), c(2, 2))
-    expect_equal(dim(fit_cdf$alpha), c(2, 2))
+    expect_equal(dim(fit_pdf$alpha), c(2, 2))
+    expect_equal(dim(fit_cdf$beta), c(2, 2))
 
     expect_error(
         run_em(object = model, method = "mcmc"),

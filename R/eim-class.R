@@ -158,14 +158,14 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
             "time",
             "method",
             "W_agg",
-            "beta",
             "alpha",
-            "beta_inv",
+            "beta",
             "alpha_inv",
-            "sd_beta",
+            "beta_inv",
             "sd_alpha",
-            "sd_beta_inv",
+            "sd_beta",
             "sd_alpha_inv",
+            "sd_beta_inv",
             "mcmc_samples",
             "mcmc_stepsize",
             "mvncdf_method",
@@ -265,9 +265,9 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #'
 #' @param compute_ll An optional boolean indicating whether to compute the log-likelihood at each iteration. The default value is `TRUE`.
 #'
-#' @param beta_init Optional `g x (c-1)` matrix of initial group coefficients. Ignored if no covariates are provided (i.e., `V = NULL`).
+#' @param alpha_init Optional `g x (c-1)` matrix of initial group coefficients. Ignored if no covariates are provided (i.e., `V = NULL`).
 #'
-#' @param alpha_init Optional `(c-1) x a` matrix of initial attribute coefficients used for initialization. Ignored if no covariates are provided (`V = NULL`).
+#' @param beta_init Optional `(c-1) x a` matrix of initial attribute coefficients used for initialization. Ignored if no covariates are provided (`V = NULL`).
 #'
 #' @param maxnewton Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided (i.e., `V = NULL`).
 #'
@@ -344,6 +344,8 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #' 	 \item{expected_outcome}{
 #'     A `(g x c x b)` 3d-array with the expected votes cast for each ballot-box.
 #'   }
+#'   \item{alpha}{If `V` is supplied, the `(g x (c-1))` matrix of group coefficients.}
+#'   \item{beta}{If `V` is supplied, the `((c-1) x a)` matrix of covariate coefficients.}
 #'   \item{logLik}{The reported log-likelihood. For a non-symmetric fit, with or without `V`,
 #'     it is evaluated at the returned probabilities.}
 #'   \item{iterations}{The total number of iterations performed by the EM algorithm.}
@@ -370,8 +372,8 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL) {
 #' \describe{
 #' 		\item{prob_inv}{The estimated probability matrix `(c x g)`, obtained by swapping `X` and `W`, when the symmetric scheme performs an explicit reverse run (for example `"average"`, `"delta_ll"`, and `"mae_inverse"`).}
 #' 		\item{cond_prob_inv}{A `(c x g x b)` 3d-array with the probability that at each ballot-box a voter of each candidate voted for each group, given the observed outcome at the particular ballot-box, when the symmetric scheme performs an explicit reverse run.}
-#' 		\item{beta_inv}{For parametric non-joint symmetric fits, the reverse-direction coefficient matrix `(c x (g-1))`. The forward-direction coefficients remain in `beta`; the two matrices are not averaged.}
-#' 		\item{alpha_inv}{For parametric non-joint symmetric fits, the reverse-direction covariate coefficient matrix `((g-1) x a)`. The forward-direction coefficients remain in `alpha`; the two matrices are not averaged.}
+#' 		\item{alpha_inv}{For parametric non-joint symmetric fits, the reverse-direction coefficient matrix `(c x (g-1))`. The forward-direction coefficients remain in `alpha`; the two matrices are not averaged.}
+#' 		\item{beta_inv}{For parametric non-joint symmetric fits, the reverse-direction covariate coefficient matrix `((g-1) x a)`. The forward-direction coefficients remain in `beta`; the two matrices are not averaged.}
 #' }
 #' If `symmetric_weight_method = "delta_ll"` and both `logLik` values are available, the object also includes `LL_ind`, `LL_rev_ind`, `dLL`, `dLL_rev`, `nu`, `nu_rev`, and `symmetric_weights`.
 #' If `symmetric_weight_method = "mae_inverse"`, the object also includes `err_forward`, `err_inverse`, and `symmetric_weights`.
@@ -441,8 +443,8 @@ run_em <- function(object = NULL,
                    adjust_prob_cond_every = FALSE,
                    maxnewton = 1,
                    parametric_convergence = "global_probability",
-                   beta_init = NULL,
                    alpha_init = NULL,
+                   beta_init = NULL,
                    scale_factor = 1,
                    symmetric = FALSE,
                    symmetric_weight_method = "joint",
@@ -502,8 +504,8 @@ run_em <- function(object = NULL,
         mvncdf_method = mvncdf_method,
         mvncdf_error = mvncdf_error,
         mvncdf_samples = mvncdf_samples,
-        beta_init = beta_init,
         alpha_init = alpha_init,
+        beta_init = beta_init,
         symmetric = symmetric,
         symmetric_weight_method = symmetric_weight_method
     )
@@ -542,7 +544,7 @@ run_em <- function(object = NULL,
 #' @return
 #' Returns an `eim` object with the `sd` field containing the estimated standard deviations of the probabilities and the `avg_prob` field with the average bootstrapped probability matrix. If an `eim` object is provided, its attributes (see [run_em]) are retained in the returned object.
 #'
-#' For parametric models, it returns `sd_beta` and `sd_alpha` instead of `sd` and `avg_prob`. For non-joint symmetric parametric models, it additionally returns `sd_beta_inv` and `sd_alpha_inv`, computed from the reverse-direction coefficients across the same bootstrap samples. Directional coefficient matrices are never averaged.
+#' For parametric models, it returns `sd_alpha` and `sd_beta` instead of `sd` and `avg_prob`. For non-joint symmetric parametric models, it additionally returns `sd_alpha_inv` and `sd_beta_inv`, computed from the reverse-direction coefficients across the same bootstrap samples. Directional coefficient matrices are never averaged.
 #' The returned object records the active bootstrap symmetry controls in `bootstrap_symmetric` and `bootstrap_symmetric_weight_method`.
 #'
 #' @examples
@@ -704,18 +706,18 @@ bootstrap <- function(object = NULL,
         num_groups <- ncol(W)
         num_attributes <- ncol(V)
 
-        if (is.null(all_params$init_beta)) {
-            beta <- matrix(0, nrow = num_groups, ncol = num_candidates - 1)
-        }
         if (is.null(all_params$init_alpha)) {
-            alpha <- matrix(0, nrow = num_candidates - 1, ncol = num_attributes)
+            alpha <- matrix(0, nrow = num_groups, ncol = num_candidates - 1)
+        }
+        if (is.null(all_params$init_beta)) {
+            beta <- matrix(0, nrow = num_candidates - 1, ncol = num_attributes)
         }
 
-        if (!is.matrix(beta) || nrow(beta) != num_groups || ncol(beta) != num_candidates - 1) {
-            stop("bootstrap: 'init_beta' must be a matrix with dimensions (g x (c-1)).")
+        if (!is.matrix(alpha) || nrow(alpha) != num_groups || ncol(alpha) != num_candidates - 1) {
+            stop("bootstrap: 'init_alpha' must be a matrix with dimensions (g x (c-1)).")
         }
-        if (!is.matrix(alpha) || nrow(alpha) != num_candidates - 1 || ncol(alpha) != num_attributes) {
-            stop("bootstrap: 'init_alpha' must be a matrix with dimensions ((c-1) x a).")
+        if (!is.matrix(beta) || nrow(beta) != num_candidates - 1 || ncol(beta) != num_attributes) {
+            stop("bootstrap: 'init_beta' must be a matrix with dimensions ((c-1) x a).")
         }
 
         maxiter <- if (!is.null(all_params$maxiter)) all_params$maxiter else 1000
@@ -740,8 +742,8 @@ bootstrap <- function(object = NULL,
             as.matrix(object$X),
             as.matrix(W),
             as.matrix(V),
-            as.matrix(beta),
             as.matrix(alpha),
+            as.matrix(beta),
             as.integer(maxiter),
             as.integer(nboot),
             as.double(maxtime),
@@ -757,39 +759,39 @@ bootstrap <- function(object = NULL,
             as.character(symmetric_weight_method)
         )
 
-        object$sd_beta <- result$sd_beta
+        object$sd_alpha <- result$sd_alpha
         if (!is.null(colnames(W))) {
-            rownames(object$sd_beta) <- colnames(W)
+            rownames(object$sd_alpha) <- colnames(W)
         }
         if (!is.null(colnames(object$X))) {
-            colnames(object$sd_beta) <- colnames(object$X)[-ncol(object$X)]
+            colnames(object$sd_alpha) <- colnames(object$X)[-ncol(object$X)]
         }
 
-        object$sd_alpha <- result$sd_alpha
+        object$sd_beta <- result$sd_beta
         if (!is.null(colnames(object$X))) {
-            rownames(object$sd_alpha) <- colnames(object$X)[-ncol(object$X)]
+            rownames(object$sd_beta) <- colnames(object$X)[-ncol(object$X)]
         }
         if (!is.null(colnames(V))) {
-            colnames(object$sd_alpha) <- colnames(V)
-        }
-
-        object$sd_beta_inv <- result$sd_beta_inv
-        if (!is.null(object$sd_beta_inv)) {
-            if (!is.null(colnames(object$X))) {
-                rownames(object$sd_beta_inv) <- colnames(object$X)
-            }
-            if (!is.null(colnames(W))) {
-                colnames(object$sd_beta_inv) <- colnames(W)[-ncol(W)]
-            }
+            colnames(object$sd_beta) <- colnames(V)
         }
 
         object$sd_alpha_inv <- result$sd_alpha_inv
         if (!is.null(object$sd_alpha_inv)) {
+            if (!is.null(colnames(object$X))) {
+                rownames(object$sd_alpha_inv) <- colnames(object$X)
+            }
             if (!is.null(colnames(W))) {
-                rownames(object$sd_alpha_inv) <- colnames(W)[-ncol(W)]
+                colnames(object$sd_alpha_inv) <- colnames(W)[-ncol(W)]
+            }
+        }
+
+        object$sd_beta_inv <- result$sd_beta_inv
+        if (!is.null(object$sd_beta_inv)) {
+            if (!is.null(colnames(W))) {
+                rownames(object$sd_beta_inv) <- colnames(W)[-ncol(W)]
             }
             if (!is.null(colnames(V))) {
-                colnames(object$sd_alpha_inv) <- colnames(V)
+                colnames(object$sd_beta_inv) <- colnames(V)
             }
         }
 

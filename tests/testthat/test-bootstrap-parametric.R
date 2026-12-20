@@ -1,4 +1,4 @@
-test_that("parametric bootstrap returns beta and alpha deviations", {
+test_that("parametric bootstrap returns alpha and beta deviations", {
     sim <- simulate_election(
         num_ballots = 6,
         num_candidates = 3,
@@ -15,18 +15,18 @@ test_that("parametric bootstrap returns beta and alpha deviations", {
         V = sim$V,
         nboot = 3,
         method = "mvn_pdf",
-        beta = sim$real_beta,
         alpha = sim$real_alpha,
+        beta = sim$real_beta,
         maxiter = 3,
         maxtime = 2,
         maxnewton = 1
     )
 
     expect_s3_class(boot, "eim")
-    expect_equal(dim(boot$sd_beta), c(2, 2))
     expect_equal(dim(boot$sd_alpha), c(2, 2))
-    expect_true(all(boot$sd_beta >= 0))
+    expect_equal(dim(boot$sd_beta), c(2, 2))
     expect_true(all(boot$sd_alpha >= 0))
+    expect_true(all(boot$sd_beta >= 0))
     expect_equal(boot$nboot, 3)
     expect_false(boot$bootstrap_symmetric)
     expect_null(boot$bootstrap_symmetric_weight_method)
@@ -64,13 +64,13 @@ test_that("parametric bootstrap runs the joint symmetric EM in each replicate", 
 
     expect_true(symmetric$bootstrap_symmetric)
     expect_equal(symmetric$bootstrap_symmetric_weight_method, "joint")
-    expect_equal(dim(symmetric$sd_beta), dim(regular$sd_beta))
     expect_equal(dim(symmetric$sd_alpha), dim(regular$sd_alpha))
-    expect_null(symmetric$sd_beta_inv)
+    expect_equal(dim(symmetric$sd_beta), dim(regular$sd_beta))
     expect_null(symmetric$sd_alpha_inv)
+    expect_null(symmetric$sd_beta_inv)
     expect_false(isTRUE(all.equal(
-        c(symmetric$sd_beta, symmetric$sd_alpha),
-        c(regular$sd_beta, regular$sd_alpha),
+        c(symmetric$sd_alpha, symmetric$sd_beta),
+        c(regular$sd_alpha, regular$sd_beta),
         tolerance = 1e-12
     )))
 })
@@ -104,12 +104,12 @@ test_that("non-joint parametric bootstrap returns deviations for both directions
 
         expect_true(boot$bootstrap_symmetric, info = weight_method)
         expect_equal(boot$bootstrap_symmetric_weight_method, weight_method)
-        expect_equal(dim(boot$sd_beta), c(2, 2), info = weight_method)
         expect_equal(dim(boot$sd_alpha), c(2, 2), info = weight_method)
-        expect_equal(dim(boot$sd_beta_inv), c(3, 1), info = weight_method)
-        expect_equal(dim(boot$sd_alpha_inv), c(1, 2), info = weight_method)
-        expect_true(all(is.finite(boot$sd_beta_inv)), info = weight_method)
+        expect_equal(dim(boot$sd_beta), c(2, 2), info = weight_method)
+        expect_equal(dim(boot$sd_alpha_inv), c(3, 1), info = weight_method)
+        expect_equal(dim(boot$sd_beta_inv), c(1, 2), info = weight_method)
         expect_true(all(is.finite(boot$sd_alpha_inv)), info = weight_method)
+        expect_true(all(is.finite(boot$sd_beta_inv)), info = weight_method)
     }
 })
 
@@ -131,18 +131,18 @@ test_that("parametric bootstrap supports the mvn_pdf and mvn_cdf E-steps", {
             V = sim$V,
             nboot = 3,
             method = em_method,
-            beta = sim$real_beta,
             alpha = sim$real_alpha,
+            beta = sim$real_beta,
             maxiter = 3,
             maxtime = 2,
             maxnewton = 1
         )
 
         expect_s3_class(boot, "eim")
-        expect_equal(dim(boot$sd_beta), c(2, 2), info = em_method)
         expect_equal(dim(boot$sd_alpha), c(2, 2), info = em_method)
-        expect_true(all(is.finite(boot$sd_beta)), info = em_method)
+        expect_equal(dim(boot$sd_beta), c(2, 2), info = em_method)
         expect_true(all(is.finite(boot$sd_alpha)), info = em_method)
+        expect_true(all(is.finite(boot$sd_beta)), info = em_method)
     }
 })
 
@@ -177,12 +177,12 @@ test_that("non-joint parametric bootstrap with mvn E-steps returns deviations fo
             info <- paste(em_method, weight_method)
             expect_true(boot$bootstrap_symmetric, info = info)
             expect_equal(boot$bootstrap_symmetric_weight_method, weight_method, info = info)
-            expect_equal(dim(boot$sd_beta), c(2, 2), info = info)
             expect_equal(dim(boot$sd_alpha), c(2, 2), info = info)
-            expect_equal(dim(boot$sd_beta_inv), c(3, 1), info = info)
-            expect_equal(dim(boot$sd_alpha_inv), c(1, 2), info = info)
-            expect_true(all(is.finite(boot$sd_beta_inv)), info = info)
+            expect_equal(dim(boot$sd_beta), c(2, 2), info = info)
+            expect_equal(dim(boot$sd_alpha_inv), c(3, 1), info = info)
+            expect_equal(dim(boot$sd_beta_inv), c(1, 2), info = info)
             expect_true(all(is.finite(boot$sd_alpha_inv)), info = info)
+            expect_true(all(is.finite(boot$sd_beta_inv)), info = info)
         }
     }
 })
@@ -215,6 +215,6 @@ test_that("parametric symmetric bootstrap supports the exact E-step", {
 
     expect_true(boot$bootstrap_symmetric)
     expect_equal(boot$bootstrap_symmetric_weight_method, "joint")
-    expect_true(all(is.finite(boot$sd_beta)))
     expect_true(all(is.finite(boot$sd_alpha)))
+    expect_true(all(is.finite(boot$sd_beta)))
 })

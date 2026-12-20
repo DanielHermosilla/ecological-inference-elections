@@ -300,8 +300,8 @@ Rcpp::List bootstrapAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatri
 // ---- Run Parametric EM Algorithm ---- //
 // [[Rcpp::export]]
 Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                 Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix beta,
-                                 Rcpp::NumericMatrix alpha, Rcpp::IntegerVector maximum_iterations,
+                                 Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
+                                 Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
                                  Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold,
                                  Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
                                  Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose,
@@ -321,8 +321,8 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
     Matrix XR = convertToMatrix(candidate_matrix);
     Matrix WR = convertToMatrix(group_matrix);
     Matrix VR = convertToMatrix(attribute_matrix);
-    Matrix BetaR = convertToMatrix(beta);
     Matrix AlphaR = convertToMatrix(alpha);
+    Matrix BetaR = convertToMatrix(beta);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
     std::string parametricConvergence = parametric_convergence;
@@ -337,7 +337,7 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
     Matrix *condProbMat = NULL;
     Matrix *expectedMat = NULL;
     Matrix *finalProb =
-        EM_Algorithm(&XR, &WR, &VR, &BetaR, &AlphaR, maximum_iterations[0], maximum_seconds[0],
+        EM_Algorithm(&XR, &WR, &VR, &AlphaR, &BetaR, maximum_iterations[0], maximum_seconds[0],
                      log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(), maximum_newton[0],
                      verbose[0], &elapsed, &total_iter, &logLikelihood,
                      &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(),
@@ -383,18 +383,18 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
     if (expectedMat != NULL)
         Free(expectedMat);
 
-    // ---- Copy out final beta and alpha ---- //
-    Rcpp::NumericMatrix Rbeta(BetaR.rows, BetaR.cols);
-    std::memcpy(Rbeta.begin(), BetaR.data, sizeof(double) * BetaR.rows * BetaR.cols);
-
+    // ---- Copy out final alpha and beta ---- //
     Rcpp::NumericMatrix Ralpha(AlphaR.rows, AlphaR.cols);
     std::memcpy(Ralpha.begin(), AlphaR.data, sizeof(double) * AlphaR.rows * AlphaR.cols);
+
+    Rcpp::NumericMatrix Rbeta(BetaR.rows, BetaR.cols);
+    std::memcpy(Rbeta.begin(), BetaR.data, sizeof(double) * BetaR.rows * BetaR.cols);
 
     releaseMatrix(&XR);
     releaseMatrix(&WR);
     releaseMatrix(&VR);
-    releaseMatrix(&BetaR);
     releaseMatrix(&AlphaR);
+    releaseMatrix(&BetaR);
     if (inputParams.simulationMethod != nullptr)
         free((void *)inputParams.simulationMethod);
     if (inputParams.prob_cond != nullptr)
@@ -403,16 +403,16 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
         free((void *)inputParams.symmetric_weight_method);
 
     return Rcpp::List::create(Rcpp::_["prob"] = probArr, Rcpp::_["cond_prob"] = condProb,
-                              Rcpp::_["expected_outcome"] = expectedOut, Rcpp::_["beta"] = Rbeta,
-                              Rcpp::_["alpha"] = Ralpha, Rcpp::_["time"] = elapsed, Rcpp::_["iter"] = total_iter,
+                              Rcpp::_["expected_outcome"] = expectedOut, Rcpp::_["alpha"] = Ralpha,
+                              Rcpp::_["beta"] = Rbeta, Rcpp::_["time"] = elapsed, Rcpp::_["iter"] = total_iter,
                               Rcpp::_["logLik"] = logLikelihood);
 }
 
 // ---- Run Joint Symmetric Parametric EM Algorithm ---- //
 // [[Rcpp::export]]
 Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                          Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix beta,
-                                          Rcpp::NumericMatrix alpha, Rcpp::IntegerVector maximum_iterations,
+                                          Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
+                                          Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
                                           Rcpp::NumericVector maximum_seconds,
                                           Rcpp::NumericVector log_stopping_threshold,
                                           Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
@@ -433,8 +433,8 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
     Matrix XR = convertToMatrix(candidate_matrix);
     Matrix WR = convertToMatrix(group_matrix);
     Matrix VR = convertToMatrix(attribute_matrix);
-    Matrix BetaR = convertToMatrix(beta);
     Matrix AlphaR = convertToMatrix(alpha);
+    Matrix BetaR = convertToMatrix(beta);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
     std::string parametricConvergence = parametric_convergence;
@@ -449,7 +449,7 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
     Matrix *condProbMat = NULL;
     Matrix *expectedMat = NULL;
     Matrix *finalProb = EM_Algorithm_Symmetric(
-        &XR, &WR, &VR, &BetaR, &AlphaR, maximum_iterations[0], maximum_seconds[0], log_stopping_threshold[0],
+        &XR, &WR, &VR, &AlphaR, &BetaR, maximum_iterations[0], maximum_seconds[0], log_stopping_threshold[0],
         param_threshold[0], parametricConvergence.c_str(), maximum_newton[0], verbose[0], &elapsed, &total_iter,
         &logLikelihood, &condProbMat, &expectedMat,
         adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(), &inputParams);
@@ -493,17 +493,17 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
     if (expectedMat != NULL)
         Free(expectedMat);
 
-    Rcpp::NumericMatrix Rbeta(BetaR.rows, BetaR.cols);
-    std::memcpy(Rbeta.begin(), BetaR.data, sizeof(double) * BetaR.rows * BetaR.cols);
-
     Rcpp::NumericMatrix Ralpha(AlphaR.rows, AlphaR.cols);
     std::memcpy(Ralpha.begin(), AlphaR.data, sizeof(double) * AlphaR.rows * AlphaR.cols);
+
+    Rcpp::NumericMatrix Rbeta(BetaR.rows, BetaR.cols);
+    std::memcpy(Rbeta.begin(), BetaR.data, sizeof(double) * BetaR.rows * BetaR.cols);
 
     releaseMatrix(&XR);
     releaseMatrix(&WR);
     releaseMatrix(&VR);
-    releaseMatrix(&BetaR);
     releaseMatrix(&AlphaR);
+    releaseMatrix(&BetaR);
     if (inputParams.simulationMethod != nullptr)
         free((void *)inputParams.simulationMethod);
     if (inputParams.prob_cond != nullptr)
@@ -512,16 +512,16 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
         free((void *)inputParams.symmetric_weight_method);
 
     return Rcpp::List::create(Rcpp::_["prob"] = probArr, Rcpp::_["cond_prob"] = condProb,
-                              Rcpp::_["expected_outcome"] = expectedOut, Rcpp::_["beta"] = Rbeta,
-                              Rcpp::_["alpha"] = Ralpha, Rcpp::_["time"] = elapsed, Rcpp::_["iter"] = total_iter,
+                              Rcpp::_["expected_outcome"] = expectedOut, Rcpp::_["alpha"] = Ralpha,
+                              Rcpp::_["beta"] = Rbeta, Rcpp::_["time"] = elapsed, Rcpp::_["iter"] = total_iter,
                               Rcpp::_["logLik"] = logLikelihood);
 }
 
 // ---- Run Parametric Bootstrapping Algorithm ---- //
 // [[Rcpp::export]]
 Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                  Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix beta,
-                                  Rcpp::NumericMatrix alpha, Rcpp::IntegerVector maximum_iterations,
+                                  Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
+                                  Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
                                   Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds,
                                   Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold,
                                   Rcpp::String parametric_convergence,
@@ -542,59 +542,59 @@ Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::Nu
     Matrix XR = convertToMatrix(candidate_matrix);
     Matrix WR = convertToMatrix(group_matrix);
     Matrix VR = convertToMatrix(attribute_matrix);
-    Matrix BetaR = convertToMatrix(beta);
     Matrix AlphaR = convertToMatrix(alpha);
+    Matrix BetaR = convertToMatrix(beta);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
     std::string parametricConvergence = parametric_convergence;
     std::string symmetricWeightMethod = symmetric_weight_method;
 
-    Matrix sdBeta = {NULL, 0, 0};
     Matrix sdAlpha = {NULL, 0, 0};
-    Matrix sdBetaInv = {NULL, 0, 0};
+    Matrix sdBeta = {NULL, 0, 0};
     Matrix sdAlphaInv = {NULL, 0, 0};
+    Matrix sdBetaInv = {NULL, 0, 0};
 
-    bootstrapParametric(&XR, &WR, &VR, &BetaR, &AlphaR, nboot[0], maximum_iterations[0], maximum_seconds[0],
+    bootstrapParametric(&XR, &WR, &VR, &AlphaR, &BetaR, nboot[0], maximum_iterations[0], maximum_seconds[0],
                         log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(),
-                        maximum_newton[0], verbose[0], &sdBeta, &sdAlpha,
-                        &sdBetaInv, &sdAlphaInv,
+                        maximum_newton[0], verbose[0], &sdAlpha, &sdBeta,
+                        &sdAlphaInv, &sdBetaInv,
                         adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(), symmetric[0],
                         symmetricWeightMethod.c_str());
 
     // ---- Convert outputs to R matrices ---- //
-    Rcpp::NumericMatrix RsdBeta(sdBeta.rows, sdBeta.cols);
-    std::memcpy(RsdBeta.begin(), sdBeta.data, sizeof(double) * sdBeta.rows * sdBeta.cols);
-
     Rcpp::NumericMatrix RsdAlpha(sdAlpha.rows, sdAlpha.cols);
     std::memcpy(RsdAlpha.begin(), sdAlpha.data, sizeof(double) * sdAlpha.rows * sdAlpha.cols);
 
+    Rcpp::NumericMatrix RsdBeta(sdBeta.rows, sdBeta.cols);
+    std::memcpy(RsdBeta.begin(), sdBeta.data, sizeof(double) * sdBeta.rows * sdBeta.cols);
+
     Rcpp::List result = Rcpp::List::create(
-        Rcpp::_["sd_beta"] = RsdBeta,
-        Rcpp::_["sd_alpha"] = RsdAlpha);
-    if (sdBetaInv.data != NULL)
-    {
-        Rcpp::NumericMatrix RsdBetaInv(sdBetaInv.rows, sdBetaInv.cols);
-        std::memcpy(RsdBetaInv.begin(), sdBetaInv.data, sizeof(double) * sdBetaInv.rows * sdBetaInv.cols);
-        result["sd_beta_inv"] = RsdBetaInv;
-    }
+        Rcpp::_["sd_alpha"] = RsdAlpha,
+        Rcpp::_["sd_beta"] = RsdBeta);
     if (sdAlphaInv.data != NULL)
     {
         Rcpp::NumericMatrix RsdAlphaInv(sdAlphaInv.rows, sdAlphaInv.cols);
         std::memcpy(RsdAlphaInv.begin(), sdAlphaInv.data, sizeof(double) * sdAlphaInv.rows * sdAlphaInv.cols);
         result["sd_alpha_inv"] = RsdAlphaInv;
     }
-
-    freeMatrix(&sdBeta);
-    freeMatrix(&sdAlpha);
     if (sdBetaInv.data != NULL)
-        freeMatrix(&sdBetaInv);
+    {
+        Rcpp::NumericMatrix RsdBetaInv(sdBetaInv.rows, sdBetaInv.cols);
+        std::memcpy(RsdBetaInv.begin(), sdBetaInv.data, sizeof(double) * sdBetaInv.rows * sdBetaInv.cols);
+        result["sd_beta_inv"] = RsdBetaInv;
+    }
+
+    freeMatrix(&sdAlpha);
+    freeMatrix(&sdBeta);
     if (sdAlphaInv.data != NULL)
         freeMatrix(&sdAlphaInv);
+    if (sdBetaInv.data != NULL)
+        freeMatrix(&sdBetaInv);
     releaseMatrix(&XR);
     releaseMatrix(&WR);
     releaseMatrix(&VR);
-    releaseMatrix(&BetaR);
     releaseMatrix(&AlphaR);
+    releaseMatrix(&BetaR);
 
     return result;
 }

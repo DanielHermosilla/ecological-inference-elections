@@ -134,8 +134,8 @@ Rcpp::List bootstrapAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatri
  * and returns the ballot-box probabilities.
  */
 Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                 Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix beta,
-                                 Rcpp::NumericMatrix alpha, Rcpp::IntegerVector maximum_iterations,
+                                 Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
+                                 Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
                                  Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold,
                                  Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
                                  Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose,
@@ -144,8 +144,8 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
                                  Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter);
 
 Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                          Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix beta,
-                                          Rcpp::NumericMatrix alpha, Rcpp::IntegerVector maximum_iterations,
+                                          Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
+                                          Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
                                           Rcpp::NumericVector maximum_seconds,
                                           Rcpp::NumericVector log_stopping_threshold,
                                           Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
@@ -157,11 +157,11 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
 /**
  * @brief Runs the parametric bootstrapping routine.
  *
- * It estimates the standard deviations for beta and alpha across bootstrap samples.
+ * It estimates the standard deviations for alpha and beta across bootstrap samples.
  */
 Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
-                                  Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix beta,
-                                  Rcpp::NumericMatrix alpha, Rcpp::IntegerVector maximum_iterations,
+                                  Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericMatrix alpha,
+                                  Rcpp::NumericMatrix beta, Rcpp::IntegerVector maximum_iterations,
                                   Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds,
                                   Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold,
                                   Rcpp::String parametric_convergence,

@@ -20,8 +20,8 @@ test_that("run_em returns parametric probabilities and parameters", {
         W = sim$W,
         V = sim$V,
         method = "mult",
-        beta = sim$real_beta,
         alpha = sim$real_alpha,
+        beta = sim$real_beta,
         maxiter = 8,
         maxtime = 3,
         maxnewton = 1
@@ -31,8 +31,8 @@ test_that("run_em returns parametric probabilities and parameters", {
     expect_equal(dim(fit$prob), c(ncol(sim$W), ncol(sim$X), nrow(sim$X)))
     expect_equal(dim(fit$cond_prob), c(ncol(sim$W), ncol(sim$X), nrow(sim$X)))
     expect_equal(dim(fit$expected_outcome), c(ncol(sim$W), ncol(sim$X), nrow(sim$X)))
-    expect_equal(dim(fit$beta), c(ncol(sim$W), ncol(sim$X) - 1))
-    expect_equal(dim(fit$alpha), c(ncol(sim$X) - 1, ncol(sim$V)))
+    expect_equal(dim(fit$alpha), c(ncol(sim$W), ncol(sim$X) - 1))
+    expect_equal(dim(fit$beta), c(ncol(sim$X) - 1, ncol(sim$V)))
     expect_equal(fit$maxnewton, 1)
 
     expect_prob_array(fit$prob)
@@ -59,8 +59,8 @@ test_that("parametric run_em approximates simulated probabilities", {
         W = sim$W,
         V = sim$V,
         method = "mult",
-        beta = sim$real_beta,
         alpha = sim$real_alpha,
+        beta = sim$real_beta,
         maxiter = 10,
         maxtime = 4,
         maxnewton = 1

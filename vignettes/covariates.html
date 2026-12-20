@@ -361,19 +361,22 @@ sufficient to achieve convergence.</p>
 probability matrix is defined at the electoral-unit level rather than as
 a single global probability matrix. This enables the inclusion of
 electoral-unit covariates, which may better capture and explain
-variation in voting behavior across units. Consequently, convergence of
-the EM algorithm is assessed solely through increases in the
-log-likelihood.</p>
+variation in voting behavior across units. By default, the EM
+algorithm stops when the global probability matrix, obtained by weighting
+the electoral-unit probabilities by the group sizes, changes less than
+<code>param_threshold</code>, as in the non-covariate approach. The
+argument <code>parametric_convergence</code> offers other stopping
+rules.</p>
 <p>Under this model, probabilities are computed using a multinomial
 softmax. Specifically, letting <span class="math inline">\(p_{bgc}\)</span> denote the probability associated
 with electoral unit <span class="math inline">\(b\)</span>, group <span class="math inline">\(g\)</span>, and candidate <span class="math inline">\(c\)</span>, we define:</p>
 <p><span class="math display">\[
 p_{bgc}=
-\frac{\exp\!\big(\beta_{gc} + (V\alpha^{T})_{bc}\big)}
-{1+\sum_{j=1}^{C-1}\exp\!\big(\beta_{gj} + (V\alpha^{T})_{bj}\big)}.
+\frac{\exp\!\big(\alpha_{gc} + (V\beta^{T})_{bc}\big)}
+{1+\sum_{j=1}^{C-1}\exp\!\big(\alpha_{gj} + (V\beta^{T})_{bj}\big)}.
 \]</span></p>
 <p>Thus, the initial probabilities depend on the parameters
-<code>alpha</code> and <code>beta</code>, which are set to zero by
+<code>beta</code> and <code>alpha</code>, which are set to zero by
 default if not provided.</p>
 <div id="simulating-a-parametric-election" class="section level2">
 <h2>Simulating a parametric election</h2>

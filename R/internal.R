@@ -31,12 +31,12 @@
         stop("Invalid 'V'. It has to be a matrix.")
     }
 
-    if ("alpha" %in% names(args) && !is.null(args$alpha) && !is.matrix(args$alpha)) {
-        stop("Invalid 'alpha'. It has to be a matrix.")
-    }
-
     if ("beta" %in% names(args) && !is.null(args$beta) && !is.matrix(args$beta)) {
         stop("Invalid 'beta'. It has to be a matrix.")
+    }
+
+    if ("alpha" %in% names(args) && !is.null(args$alpha) && !is.matrix(args$alpha)) {
+        stop("Invalid 'alpha'. It has to be a matrix.")
     }
 
     # Mismatch argument
@@ -634,8 +634,8 @@
     base_call_sym$json_path <- NULL
     base_call_sym$object <- NULL
     base_call_sym$scale_factor <- 1
-    base_call_sym$beta_init <- NULL
     base_call_sym$alpha_init <- NULL
+    base_call_sym$beta_init <- NULL
 
     base_call_sym
 }
@@ -690,21 +690,21 @@
     dimnames(object$cond_prob) <- dimnames_3d
     object$expected_outcome <- resulting_values$expected_outcome
     dimnames(object$expected_outcome) <- dimnames_3d
-    object$beta <- resulting_values$beta
+    object$alpha <- resulting_values$alpha
 
     if (!is.null(colnames(W_matrix))) {
-        rownames(object$beta) <- colnames(W_matrix)
+        rownames(object$alpha) <- colnames(W_matrix)
     }
     if (!is.null(colnames(object$X))) {
-        colnames(object$beta) <- colnames(object$X)[-ncol(object$X)]
+        colnames(object$alpha) <- colnames(object$X)[-ncol(object$X)]
     }
 
-    object$alpha <- resulting_values$alpha
+    object$beta <- resulting_values$beta
     if (!is.null(colnames(object$X))) {
-        rownames(object$alpha) <- colnames(object$X)[-ncol(object$X)]
+        rownames(object$beta) <- colnames(object$X)[-ncol(object$X)]
     }
     if (!is.null(colnames(V_matrix))) {
-        colnames(object$alpha) <- colnames(V_matrix)
+        colnames(object$beta) <- colnames(V_matrix)
     }
 
     object$iterations <- as.numeric(resulting_values$iter)
@@ -732,8 +732,8 @@
 #' @return The symmetric parametric `eim` object.
 #' @noRd
 .run_em_apply_parametric_symmetry <- function(object, inverse, W_matrix) {
-    object$beta_inv <- inverse$beta
     object$alpha_inv <- inverse$alpha
+    object$beta_inv <- inverse$beta
     object$cond_prob_inv <- inverse$cond_prob
     object$prob_inv <- inverse$prob
     object$expected_outcome_inv <- inverse$expected_outcome
@@ -1042,22 +1042,22 @@
     num_groups <- ncol(W_matrix)
     num_attributes <- ncol(V_matrix)
 
-    beta <- if (is.null(control$beta_init)) {
-        matrix(0, nrow = num_groups, ncol = num_candidates - 1)
-    } else {
-        control$beta_init
-    }
     alpha <- if (is.null(control$alpha_init)) {
-        matrix(0, nrow = num_candidates - 1, ncol = num_attributes)
+        matrix(0, nrow = num_groups, ncol = num_candidates - 1)
     } else {
         control$alpha_init
     }
-
-    if (!is.matrix(beta) || nrow(beta) != num_groups || ncol(beta) != num_candidates - 1) {
-        stop("run_em: 'beta' must be a matrix with dimensions (g x (c-1)).")
+    beta <- if (is.null(control$beta_init)) {
+        matrix(0, nrow = num_candidates - 1, ncol = num_attributes)
+    } else {
+        control$beta_init
     }
-    if (!is.matrix(alpha) || nrow(alpha) != num_candidates - 1 || ncol(alpha) != num_attributes) {
-        stop("run_em: 'alpha' must be a matrix with dimensions ((c-1) x a).")
+
+    if (!is.matrix(alpha) || nrow(alpha) != num_groups || ncol(alpha) != num_candidates - 1) {
+        stop("run_em: 'alpha' must be a matrix with dimensions (g x (c-1)).")
+    }
+    if (!is.matrix(beta) || nrow(beta) != num_candidates - 1 || ncol(beta) != num_attributes) {
+        stop("run_em: 'beta' must be a matrix with dimensions ((c-1) x a).")
     }
 
     use_joint_parametric <- isTRUE(control$symmetric) && identical(control$symmetric_weight_method, "joint")
@@ -1071,8 +1071,8 @@
         as.matrix(object$X),
         as.matrix(W_matrix),
         as.matrix(V_matrix),
-        as.matrix(beta),
         as.matrix(alpha),
+        as.matrix(beta),
         control$maxiter,
         control$maxtime,
         control$ll_threshold,
@@ -1090,14 +1090,14 @@
 
     object <- .run_em_assign_parametric_results(object, resulting_values, W_matrix, V_matrix, control)
     if (!control$symmetric) {
-        object$beta_inv <- NULL
         object$alpha_inv <- NULL
+        object$beta_inv <- NULL
         return(object)
     }
 
     if (use_joint_parametric) {
-        object$beta_inv <- NULL
         object$alpha_inv <- NULL
+        object$beta_inv <- NULL
         object$cond_prob_inv <- NULL
         object$prob_inv <- NULL
         object$expected_outcome_inv <- NULL

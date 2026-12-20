@@ -57,8 +57,8 @@ test_that("save_eim writes CSV for parametric probabilities", {
         W = sim$W,
         V = sim$V,
         method = "mult",
-        beta = sim$real_beta,
         alpha = sim$real_alpha,
+        beta = sim$real_beta,
         maxiter = 3,
         maxtime = 2,
         maxnewton = 1

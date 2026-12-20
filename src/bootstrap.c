@@ -128,10 +128,10 @@ Matrix standardDeviations(Matrix *bootstrapResults, Matrix *sumMatrix, int total
     return sdMatrix;
 }
 
-void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, Matrix *beta, Matrix *alpha, int bootiter,
+void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, Matrix *alpha, Matrix *beta, int bootiter,
                          const int maxiter, const double maxtime, const double ll_threshold,
                          const double param_threshold, const char *parametric_convergence, const int maxnewton,
-                         const bool verbose, Matrix *sdBeta, Matrix *sdAlpha, Matrix *sdBetaInv, Matrix *sdAlphaInv,
+                         const bool verbose, Matrix *sdAlpha, Matrix *sdBeta, Matrix *sdAlphaInv, Matrix *sdBetaInv,
                          const char *adjust_prob_cond_method, bool adjust_prob_cond_every, const char *q_method,
                          bool symmetric, const char *symmetric_weight_method)
 {
@@ -149,20 +149,20 @@ void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, Matr
     // ---- Border case
     if (bdim == 1)
     {
-        Matrix infBetas = createMatrix(beta->rows, beta->cols);
-        Matrix infAlpha = createMatrix(alpha->rows, alpha->cols);
-        fillMatrix(&infBetas, 9999);
-        fillMatrix(&infAlpha, 9999);
-        *sdBeta = infBetas;
-        *sdAlpha = infAlpha;
+        Matrix infAlphas = createMatrix(alpha->rows, alpha->cols);
+        Matrix infBeta = createMatrix(beta->rows, beta->cols);
+        fillMatrix(&infAlphas, 9999);
+        fillMatrix(&infBeta, 9999);
+        *sdAlpha = infAlphas;
+        *sdBeta = infBeta;
         if (use_separate_directions)
         {
-            Matrix infBetasInv = createMatrix(X->cols, W->cols - 1);
-            Matrix infAlphaInv = createMatrix(W->cols - 1, V->cols);
-            fillMatrix(&infBetasInv, 9999);
-            fillMatrix(&infAlphaInv, 9999);
-            *sdBetaInv = infBetasInv;
-            *sdAlphaInv = infAlphaInv;
+            Matrix infAlphasInv = createMatrix(X->cols, W->cols - 1);
+            Matrix infBetaInv = createMatrix(W->cols - 1, V->cols);
+            fillMatrix(&infAlphasInv, 9999);
+            fillMatrix(&infBetaInv, 9999);
+            *sdAlphaInv = infAlphasInv;
+            *sdBetaInv = infBetaInv;
         }
         return;
     }
@@ -191,20 +191,20 @@ sampling:
     // ---...--- //
 
     // ---- Execute the bootstrap algorithm ---- //
-    Matrix sumMatBeta = createMatrix(beta->rows, beta->cols);
-    Matrix *resultsBeta = Calloc(bootiter, Matrix);
     Matrix sumMatAlpha = createMatrix(alpha->rows, alpha->cols);
     Matrix *resultsAlpha = Calloc(bootiter, Matrix);
-    Matrix sumMatBetaInv = {NULL, 0, 0};
+    Matrix sumMatBeta = createMatrix(beta->rows, beta->cols);
+    Matrix *resultsBeta = Calloc(bootiter, Matrix);
     Matrix sumMatAlphaInv = {NULL, 0, 0};
-    Matrix *resultsBetaInv = NULL;
+    Matrix sumMatBetaInv = {NULL, 0, 0};
     Matrix *resultsAlphaInv = NULL;
+    Matrix *resultsBetaInv = NULL;
     if (use_separate_directions)
     {
-        sumMatBetaInv = createMatrix(X->cols, W->cols - 1);
-        sumMatAlphaInv = createMatrix(W->cols - 1, V->cols);
-        resultsBetaInv = Calloc(bootiter, Matrix);
+        sumMatAlphaInv = createMatrix(X->cols, W->cols - 1);
+        sumMatBetaInv = createMatrix(W->cols - 1, V->cols);
         resultsAlphaInv = Calloc(bootiter, Matrix);
+        resultsBetaInv = Calloc(bootiter, Matrix);
     }
 
     for (int i = 0; i < bootiter; i++)
@@ -218,8 +218,8 @@ sampling:
         Matrix iterX = createMatrix(X->rows, X->cols);
         Matrix iterW = createMatrix(W->rows, W->cols);
         Matrix iterV = createMatrix(V->rows, V->cols);
-        Matrix BetaR = copMatrix(beta);
         Matrix AlphaR = copMatrix(alpha);
+        Matrix BetaR = copMatrix(beta);
 
         iterMatParametric(X, W, V, &iterX, &iterW, &iterV, indices, i * bdim);
 
@@ -230,28 +230,28 @@ sampling:
         double log_likelihood = 0.0;
         Matrix *finalProb = NULL;
         Matrix *finalProbInv = NULL;
-        Matrix BetaInvR = {NULL, 0, 0};
         Matrix AlphaInvR = {NULL, 0, 0};
+        Matrix BetaInvR = {NULL, 0, 0};
         if (use_joint_symmetric)
         {
             finalProb = EM_Algorithm_Symmetric(
-                &iterX, &iterW, &iterV, &BetaR, &AlphaR, maxiter, maxtime, ll_threshold, param_threshold,
+                &iterX, &iterW, &iterV, &AlphaR, &BetaR, maxiter, maxtime, ll_threshold, param_threshold,
                 parametric_convergence, maxnewton, false, &elapsed, &total_iter, &log_likelihood, NULL, NULL,
                 adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
         }
         else
         {
             finalProb = EM_Algorithm(
-                &iterX, &iterW, &iterV, &BetaR, &AlphaR, maxiter, maxtime, ll_threshold, param_threshold,
+                &iterX, &iterW, &iterV, &AlphaR, &BetaR, maxiter, maxtime, ll_threshold, param_threshold,
                 parametric_convergence, maxnewton, false, &elapsed, &total_iter, &log_likelihood, NULL, NULL,
                 adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
 
             if (use_separate_directions)
             {
-                BetaInvR = createMatrix(iterX.cols, iterW.cols - 1);
-                AlphaInvR = createMatrix(iterW.cols - 1, iterV.cols);
+                AlphaInvR = createMatrix(iterX.cols, iterW.cols - 1);
+                BetaInvR = createMatrix(iterW.cols - 1, iterV.cols);
                 finalProbInv = EM_Algorithm(
-                    &iterW, &iterX, &iterV, &BetaInvR, &AlphaInvR, maxiter, maxtime, ll_threshold,
+                    &iterW, &iterX, &iterV, &AlphaInvR, &BetaInvR, maxiter, maxtime, ll_threshold,
                     param_threshold, parametric_convergence, maxnewton, false, &elapsed, &total_iter,
                     &log_likelihood, NULL, NULL,
                     adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
@@ -259,43 +259,43 @@ sampling:
         }
 
         // Sum each value so later we can get the mean
-        for (int g = 0; g < BetaR.rows; g++)
+        for (int g = 0; g < AlphaR.rows; g++)
         {
-            for (int c = 0; c < BetaR.cols; c++)
+            for (int c = 0; c < AlphaR.cols; c++)
             {
-                MATRIX_AT(sumMatBeta, g, c) += MATRIX_AT(BetaR, g, c);
-            }
-        }
-        resultsBeta[i] = BetaR;
-
-        for (int c = 0; c < AlphaR.rows; c++)
-        {
-            for (int a = 0; a < AlphaR.cols; a++)
-            {
-                MATRIX_AT(sumMatAlpha, c, a) += MATRIX_AT(AlphaR, c, a);
+                MATRIX_AT(sumMatAlpha, g, c) += MATRIX_AT(AlphaR, g, c);
             }
         }
         resultsAlpha[i] = AlphaR;
 
+        for (int c = 0; c < BetaR.rows; c++)
+        {
+            for (int a = 0; a < BetaR.cols; a++)
+            {
+                MATRIX_AT(sumMatBeta, c, a) += MATRIX_AT(BetaR, c, a);
+            }
+        }
+        resultsBeta[i] = BetaR;
+
         if (use_separate_directions)
         {
-            for (int c = 0; c < BetaInvR.rows; c++)
+            for (int c = 0; c < AlphaInvR.rows; c++)
             {
-                for (int g = 0; g < BetaInvR.cols; g++)
+                for (int g = 0; g < AlphaInvR.cols; g++)
                 {
-                    MATRIX_AT(sumMatBetaInv, c, g) += MATRIX_AT(BetaInvR, c, g);
-                }
-            }
-            resultsBetaInv[i] = BetaInvR;
-
-            for (int g = 0; g < AlphaInvR.rows; g++)
-            {
-                for (int a = 0; a < AlphaInvR.cols; a++)
-                {
-                    MATRIX_AT(sumMatAlphaInv, g, a) += MATRIX_AT(AlphaInvR, g, a);
+                    MATRIX_AT(sumMatAlphaInv, c, g) += MATRIX_AT(AlphaInvR, c, g);
                 }
             }
             resultsAlphaInv[i] = AlphaInvR;
+
+            for (int g = 0; g < BetaInvR.rows; g++)
+            {
+                for (int a = 0; a < BetaInvR.cols; a++)
+                {
+                    MATRIX_AT(sumMatBetaInv, g, a) += MATRIX_AT(BetaInvR, g, a);
+                }
+            }
+            resultsBetaInv[i] = BetaInvR;
         }
 
         // ---- Release loop allocated variables ---- //
@@ -321,54 +321,54 @@ sampling:
         // ---...--- //
     }
 
-    *sdBeta = standardDeviations(resultsBeta, &sumMatBeta, bootiter);
     *sdAlpha = standardDeviations(resultsAlpha, &sumMatAlpha, bootiter);
+    *sdBeta = standardDeviations(resultsBeta, &sumMatBeta, bootiter);
     if (use_separate_directions)
     {
-        *sdBetaInv = standardDeviations(resultsBetaInv, &sumMatBetaInv, bootiter);
         *sdAlphaInv = standardDeviations(resultsAlphaInv, &sumMatAlphaInv, bootiter);
+        *sdBetaInv = standardDeviations(resultsBetaInv, &sumMatBetaInv, bootiter);
     }
 
     if (verbose)
     {
-        Rprintf("Bootstrapping finished!\nThe estimated standard deviation matrix for beta is:\n");
-        printMatrix(sdBeta);
-        Rprintf("The estimated standard deviation matrix for alpha is:\n");
+        Rprintf("Bootstrapping finished!\nThe estimated standard deviation matrix for alpha is:\n");
         printMatrix(sdAlpha);
+        Rprintf("The estimated standard deviation matrix for beta is:\n");
+        printMatrix(sdBeta);
         if (use_separate_directions)
         {
-            Rprintf("The estimated standard deviation matrix for reverse beta is:\n");
-            printMatrix(sdBetaInv);
             Rprintf("The estimated standard deviation matrix for reverse alpha is:\n");
             printMatrix(sdAlphaInv);
+            Rprintf("The estimated standard deviation matrix for reverse beta is:\n");
+            printMatrix(sdBetaInv);
         }
     }
 
     Free(indices);
-    freeMatrix(&sumMatBeta);
     freeMatrix(&sumMatAlpha);
+    freeMatrix(&sumMatBeta);
     if (use_separate_directions)
     {
-        freeMatrix(&sumMatBetaInv);
         freeMatrix(&sumMatAlphaInv);
+        freeMatrix(&sumMatBetaInv);
     }
 
     for (int i = 0; i < bootiter; i++)
     {
-        freeMatrix(&resultsBeta[i]);
         freeMatrix(&resultsAlpha[i]);
+        freeMatrix(&resultsBeta[i]);
         if (use_separate_directions)
         {
-            freeMatrix(&resultsBetaInv[i]);
             freeMatrix(&resultsAlphaInv[i]);
+            freeMatrix(&resultsBetaInv[i]);
         }
     }
-    Free(resultsBeta);
     Free(resultsAlpha);
+    Free(resultsBeta);
     if (use_separate_directions)
     {
-        Free(resultsBetaInv);
         Free(resultsAlphaInv);
+        Free(resultsBetaInv);
     }
 }
 /**
