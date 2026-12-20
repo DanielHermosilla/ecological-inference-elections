@@ -780,14 +780,20 @@ EMContext *EMAlgoritm(Matrix *X, Matrix *W, const char *p_method, const char *q_
         if (inputParams->prob_cond_every)
         {
             if (strcmp(inputParams->prob_cond, "project_lp") == 0)
+            {
                 projectQ(ctx, *inputParams);
+            }
             else if (strcmp(inputParams->prob_cond, "kl") == 0)
+            {
                 for (int b = 0; b < TOTAL_BALLOTS; b++)
                     if (KL_project_ctx(ctx, b) != 0)
                         LPW_ctx(ctx, b);
+            }
             else if (strcmp(inputParams->prob_cond, "lp") == 0)
+            {
                 for (int b = 0; b < TOTAL_BALLOTS; b++)
                     LPW_ctx(ctx, b);
+            }
         }
         // ---...--- //
 

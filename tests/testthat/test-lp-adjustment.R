@@ -50,6 +50,40 @@ test_that("LP adjustment matches candidate totals", {
     expect_equal(xhat_kl, sim$X, tolerance = 1e-7)
 }) 
 
+test_that("every adjustment is applied on each iteration when requested", {
+    sim <- simulate_election(
+        num_ballots = 30,
+        num_candidates = 3,
+        num_groups = 3,
+        ballot_voters = rep(80, 30),
+        seed = 7
+    )
+
+    # The EM runs three M-steps, and a last one after the closing adjustment. With
+    # `adjust_prob_cond_every` the first three must also use the adjusted q, so the
+    # returned probabilities cannot match those of a single adjustment at the end.
+    for (adjustment in c("lp", "kl", "project_lp")) {
+        fits <- lapply(c(FALSE, TRUE), function(every) {
+            run_em(
+                X = sim$X,
+                W = sim$W,
+                method = "mult",
+                maxiter = 3,
+                adjust_prob_cond_method = adjustment,
+                adjust_prob_cond_every = every
+            )
+        })
+
+        expect_gt(max(abs(fits[[1]]$prob - fits[[2]]$prob)), 1e-5)
+        expect_equal(
+            expected_votes_from_q(sim$W, fits[[2]]$cond_prob),
+            sim$X,
+            tolerance = 1e-6,
+            info = adjustment
+        )
+    }
+})
+
 test_that("parametric KL adjustment matches candidate totals", {
     sim <- simulate_election(
         num_ballots = 4,
