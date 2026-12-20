@@ -63,8 +63,8 @@ test_that("bootstrap works in parametric mode", {
         object = model,
         nboot = 3,
         method = "mult",
-        alpha = sim$real_alpha,
-        beta = sim$real_beta,
+        alpha_init = sim$real_alpha,
+        beta_init = sim$real_beta,
         maxiter = 3,
         maxtime = 2,
         maxnewton = 1

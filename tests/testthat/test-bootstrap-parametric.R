@@ -15,8 +15,8 @@ test_that("parametric bootstrap returns alpha and beta deviations", {
         V = sim$V,
         nboot = 3,
         method = "mvn_pdf",
-        alpha = sim$real_alpha,
-        beta = sim$real_beta,
+        alpha_init = sim$real_alpha,
+        beta_init = sim$real_beta,
         maxiter = 3,
         maxtime = 2,
         maxnewton = 1
@@ -30,6 +30,37 @@ test_that("parametric bootstrap returns alpha and beta deviations", {
     expect_equal(boot$nboot, 3)
     expect_false(boot$bootstrap_symmetric)
     expect_null(boot$bootstrap_symmetric_weight_method)
+})
+
+test_that("parametric bootstrap starts every replicate at alpha_init and beta_init", {
+    sim <- simulate_election(
+        num_ballots = 12,
+        num_candidates = 3,
+        num_groups = 4,
+        ballot_voters = rep(40, 12),
+        num_covariates = 2,
+        num_districts = 4,
+        seed = 162
+    )
+    deviations <- function(...) {
+        boot <- bootstrap(
+            X = sim$X, W = sim$W, V = sim$V,
+            nboot = 4, method = "mult", maxiter = 1, seed = 900, ...
+        )
+        boot[c("sd_alpha", "sd_beta")]
+    }
+
+    default <- deviations()
+    zeros <- deviations(alpha_init = matrix(0, 4, 2), beta_init = matrix(0, 2, 2))
+    only_alpha <- deviations(alpha_init = sim$real_alpha)
+    only_beta <- deviations(beta_init = sim$real_beta)
+
+    expect_identical(zeros, default)
+    expect_gt(max(abs(only_alpha$sd_alpha - default$sd_alpha)), 1e-6)
+    expect_gt(max(abs(only_beta$sd_beta - default$sd_beta)), 1e-6)
+
+    expect_error(deviations(alpha_init = matrix(0, 2, 4)), "'alpha_init' must be a matrix")
+    expect_error(deviations(beta_init = matrix(0, 3, 2)), "'beta_init' must be a matrix")
 })
 
 test_that("parametric bootstrap runs the joint symmetric EM in each replicate", {
@@ -131,8 +162,8 @@ test_that("parametric bootstrap supports the mvn_pdf and mvn_cdf E-steps", {
             V = sim$V,
             nboot = 3,
             method = em_method,
-            alpha = sim$real_alpha,
-            beta = sim$real_beta,
+            alpha_init = sim$real_alpha,
+            beta_init = sim$real_beta,
             maxiter = 3,
             maxtime = 2,
             maxnewton = 1

@@ -706,18 +706,22 @@ bootstrap <- function(object = NULL,
         num_groups <- ncol(W)
         num_attributes <- ncol(V)
 
-        if (is.null(all_params$init_alpha)) {
-            alpha <- matrix(0, nrow = num_groups, ncol = num_candidates - 1)
+        alpha <- if (is.null(all_params$alpha_init)) {
+            matrix(0, nrow = num_groups, ncol = num_candidates - 1)
+        } else {
+            all_params$alpha_init
         }
-        if (is.null(all_params$init_beta)) {
-            beta <- matrix(0, nrow = num_candidates - 1, ncol = num_attributes)
+        beta <- if (is.null(all_params$beta_init)) {
+            matrix(0, nrow = num_candidates - 1, ncol = num_attributes)
+        } else {
+            all_params$beta_init
         }
 
         if (!is.matrix(alpha) || nrow(alpha) != num_groups || ncol(alpha) != num_candidates - 1) {
-            stop("bootstrap: 'init_alpha' must be a matrix with dimensions (g x (c-1)).")
+            stop("bootstrap: 'alpha_init' must be a matrix with dimensions (g x (c-1)).")
         }
         if (!is.matrix(beta) || nrow(beta) != num_candidates - 1 || ncol(beta) != num_attributes) {
-            stop("bootstrap: 'init_beta' must be a matrix with dimensions ((c-1) x a).")
+            stop("bootstrap: 'beta_init' must be a matrix with dimensions ((c-1) x a).")
         }
 
         maxiter <- if (!is.null(all_params$maxiter)) all_params$maxiter else 1000
