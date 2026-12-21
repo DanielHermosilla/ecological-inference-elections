@@ -34,17 +34,17 @@ The initial probabilities depend on the parameters `alpha`, `beta` and `gamma`, 
 
 ## Simulating a parametric election
 
-An election can be simulated using the function `simulate_election()`. When employing the covariate approach, it is necessary to specify both the number of covariates (`num_covariates`) and the number of districts (`num_districts`). In practice, a district may represent a collection of ballot boxes that share the same covariate values. In the example below, we simulate an election with three candidates, two demographic groups, and 20 covariates.
+An election can be simulated using the function `simulate_election()`. When employing the covariate approach, it is necessary to specify both the number of covariates (`num_covariates`) and the number of districts (`num_districts`). In practice, a district may represent a collection of ballot boxes that share the same covariate values. In the example below, we simulate an election with 500 ballot boxes, three candidates, two demographic groups, and five covariates that take one value in each of 20 districts.
 
 ```{r}
 library(fastei)
 
 election <- simulate_election(
-    num_ballots = 100,
+    num_ballots = 500,
     num_candidates = 3,
     num_groups = 2,
-    num_covariates = 20,
-    num_districts = 10,
+    num_covariates = 5,
+    num_districts = 20,
     seed = 42
 )
 ```
@@ -61,11 +61,11 @@ election
 
 The model is estimated using the same function as in the non-covariate case. A minimal example is shown below:
 
-```{r, warning = FALSE}
+```{r}
 result <- run_em(election)
 ```
 
-Here `run_em()` issues a warning, not shown above. The 20 covariates take only 10 different values, one per district, so different coefficients give the same probabilities. The probabilities can be used as usual, but the individual coefficients should not be interpreted.
+Since the covariates take one value per district, there must be fewer covariates than districts. Otherwise they are collinear: different coefficients give the same probabilities, and `run_em()` warns that the probabilities can be used but the coefficients should not be interpreted.
 
 The quality of the estimated solution can be assessed by computing the mean absolute error (MAE):
 ```{r}
