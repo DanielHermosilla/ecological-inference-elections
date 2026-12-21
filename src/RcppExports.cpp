@@ -180,6 +180,85 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// EStepParametric
+Rcpp::List EStepParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix, Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes, Rcpp::NumericVector theta, Rcpp::String em_method, Rcpp::String monte_method, Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter, Rcpp::String LP_method);
+RcppExport SEXP _fastei_EStepParametric(SEXP candidate_matrixSEXP, SEXP group_matrixSEXP, SEXP attribute_matrixSEXP, SEXP group_attributesSEXP, SEXP thetaSEXP, SEXP em_methodSEXP, SEXP monte_methodSEXP, SEXP monte_errorSEXP, SEXP monte_iterSEXP, SEXP LP_methodSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type candidate_matrix(candidate_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type group_matrix(group_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type attribute_matrix(attribute_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type group_attributes(group_attributesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type theta(thetaSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type em_method(em_methodSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type monte_method(monte_methodSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type monte_error(monte_errorSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type monte_iter(monte_iterSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type LP_method(LP_methodSEXP);
+    rcpp_result_gen = Rcpp::wrap(EStepParametric(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, em_method, monte_method, monte_error, monte_iter, LP_method));
+    return rcpp_result_gen;
+END_RCPP
+}
+// OakesTermsParametric
+Rcpp::List OakesTermsParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix, Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes, Rcpp::NumericVector theta, Rcpp::NumericVector h, Rcpp::String em_method, Rcpp::String monte_method, Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter, Rcpp::String LP_method);
+RcppExport SEXP _fastei_OakesTermsParametric(SEXP candidate_matrixSEXP, SEXP group_matrixSEXP, SEXP attribute_matrixSEXP, SEXP group_attributesSEXP, SEXP thetaSEXP, SEXP hSEXP, SEXP em_methodSEXP, SEXP monte_methodSEXP, SEXP monte_errorSEXP, SEXP monte_iterSEXP, SEXP LP_methodSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type candidate_matrix(candidate_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type group_matrix(group_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type attribute_matrix(attribute_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type group_attributes(group_attributesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type theta(thetaSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type h(hSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type em_method(em_methodSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type monte_method(monte_methodSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type monte_error(monte_errorSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type monte_iter(monte_iterSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type LP_method(LP_methodSEXP);
+    rcpp_result_gen = Rcpp::wrap(OakesTermsParametric(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, h, em_method, monte_method, monte_error, monte_iter, LP_method));
+    return rcpp_result_gen;
+END_RCPP
+}
+// LocalVarianceParametric
+Rcpp::NumericVector LocalVarianceParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix, Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes, Rcpp::NumericVector theta, Rcpp::NumericVector h, Rcpp::String em_method, Rcpp::String monte_method, Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter, Rcpp::String LP_method, Rcpp::NumericMatrix vcov);
+RcppExport SEXP _fastei_LocalVarianceParametric(SEXP candidate_matrixSEXP, SEXP group_matrixSEXP, SEXP attribute_matrixSEXP, SEXP group_attributesSEXP, SEXP thetaSEXP, SEXP hSEXP, SEXP em_methodSEXP, SEXP monte_methodSEXP, SEXP monte_errorSEXP, SEXP monte_iterSEXP, SEXP LP_methodSEXP, SEXP vcovSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type candidate_matrix(candidate_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type group_matrix(group_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type attribute_matrix(attribute_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type group_attributes(group_attributesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type theta(thetaSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type h(hSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type em_method(em_methodSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type monte_method(monte_methodSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type monte_error(monte_errorSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type monte_iter(monte_iterSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type LP_method(LP_methodSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type vcov(vcovSEXP);
+    rcpp_result_gen = Rcpp::wrap(LocalVarianceParametric(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, h, em_method, monte_method, monte_error, monte_iter, LP_method, vcov));
+    return rcpp_result_gen;
+END_RCPP
+}
+// DeltaMethodParametric
+Rcpp::List DeltaMethodParametric(Rcpp::NumericMatrix group_matrix, Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes, Rcpp::NumericVector theta, Rcpp::IntegerVector candidates, Rcpp::NumericMatrix vcov);
+RcppExport SEXP _fastei_DeltaMethodParametric(SEXP group_matrixSEXP, SEXP attribute_matrixSEXP, SEXP group_attributesSEXP, SEXP thetaSEXP, SEXP candidatesSEXP, SEXP vcovSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type group_matrix(group_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type attribute_matrix(attribute_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type group_attributes(group_attributesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type theta(thetaSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type candidates(candidatesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type vcov(vcovSEXP);
+    rcpp_result_gen = Rcpp::wrap(DeltaMethodParametric(group_matrix, attribute_matrix, group_attributes, theta, candidates, vcov));
+    return rcpp_result_gen;
+END_RCPP
+}
 // groupAgg
 Rcpp::List groupAgg(Rcpp::String sd_statistic, Rcpp::NumericVector sd_threshold, Rcpp::LogicalVector feasible, Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix, Rcpp::IntegerVector nboot, Rcpp::String em_method, Rcpp::String probability_method, Rcpp::IntegerVector maximum_iterations, Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector stopping_threshold, Rcpp::NumericVector log_stopping_threshold, Rcpp::LogicalVector compute_ll, Rcpp::LogicalVector verbose, Rcpp::IntegerVector step_size, Rcpp::IntegerVector samples, Rcpp::String monte_method, Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter, Rcpp::IntegerVector miniterations, Rcpp::String LP_method, Rcpp::LogicalVector project_every, Rcpp::NumericMatrix initial_probabilities);
 RcppExport SEXP _fastei_groupAgg(SEXP sd_statisticSEXP, SEXP sd_thresholdSEXP, SEXP feasibleSEXP, SEXP candidate_matrixSEXP, SEXP group_matrixSEXP, SEXP nbootSEXP, SEXP em_methodSEXP, SEXP probability_methodSEXP, SEXP maximum_iterationsSEXP, SEXP maximum_secondsSEXP, SEXP stopping_thresholdSEXP, SEXP log_stopping_thresholdSEXP, SEXP compute_llSEXP, SEXP verboseSEXP, SEXP step_sizeSEXP, SEXP samplesSEXP, SEXP monte_methodSEXP, SEXP monte_errorSEXP, SEXP monte_iterSEXP, SEXP miniterationsSEXP, SEXP LP_methodSEXP, SEXP project_everySEXP, SEXP initial_probabilitiesSEXP) {
@@ -252,6 +331,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"_fastei_EMAlgorithmParametric", (DL_FUNC) &_fastei_EMAlgorithmParametric, 19},
     {"_fastei_EMAlgorithmParametricSymmetric", (DL_FUNC) &_fastei_EMAlgorithmParametricSymmetric, 18},
     {"_fastei_bootstrapParametricAlg", (DL_FUNC) &_fastei_bootstrapParametricAlg, 18},
+    {"_fastei_EStepParametric", (DL_FUNC) &_fastei_EStepParametric, 10},
+    {"_fastei_OakesTermsParametric", (DL_FUNC) &_fastei_OakesTermsParametric, 11},
+    {"_fastei_LocalVarianceParametric", (DL_FUNC) &_fastei_LocalVarianceParametric, 12},
+    {"_fastei_DeltaMethodParametric", (DL_FUNC) &_fastei_DeltaMethodParametric, 6},
     {"_fastei_groupAgg", (DL_FUNC) &_fastei_groupAgg, 23},
     {"_fastei_groupAggGreedy", (DL_FUNC) &_fastei_groupAggGreedy, 21},
     {NULL, NULL, 0}

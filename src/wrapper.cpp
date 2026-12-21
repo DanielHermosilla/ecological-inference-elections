@@ -26,6 +26,7 @@ SOFTWARE.
 #include "exact.h"
 #include "main.h"
 #include "parametric_main.h"
+#include "parametric_se.h"
 #include <R.h>
 #include <R_ext/Random.h>
 #include <Rcpp.h>
@@ -549,6 +550,147 @@ Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::Nu
     releaseMatrix(&thetaR);
     releaseParametricData(&data);
     return result;
+}
+
+// ---- Standard errors of the parametric model ---- //
+
+static SEInput makeSEInput(ParametricData *data, const std::string &em_method, const QMethodInput &params,
+                           const std::string &adjust_method)
+{
+    SEInput input;
+    input.X = &data->X;
+    input.W = &data->W;
+    input.V = &data->V;
+    input.T = data->T_ptr;
+    input.q_method = em_method.c_str();
+    input.q_params = params;
+    input.adjust_method = adjust_method.c_str();
+    return input;
+}
+
+// [[Rcpp::export]]
+Rcpp::List EStepParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
+                           Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
+                           Rcpp::NumericVector theta, Rcpp::String em_method, Rcpp::String monte_method,
+                           Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter, Rcpp::String LP_method)
+{
+    ParametricData data = convertParametricData(candidate_matrix, group_matrix, attribute_matrix, group_attributes,
+                                                group_matrix.ncol());
+    std::string method = em_method;
+    std::string adjust = LP_method;
+    std::string monteMethod = monte_method;
+    QMethodInput params = initializeQMethodInput(method, 1000, 3000, monte_iter[0], monte_error[0], 0, monteMethod,
+                                                 false, adjust, false, false, "average");
+    SEInput input = makeSEInput(&data, method, params, adjust);
+
+    const int B = group_matrix.nrow();
+    const int G = group_matrix.ncol();
+    const int C = candidate_matrix.ncol();
+    Rcpp::NumericVector p(B * G * C), q_raw(B * G * C), q(B * G * C);
+    Rcpp::IntegerVector dims = Rcpp::IntegerVector::create(G, C, B);
+    p.attr("dim") = dims;
+    q_raw.attr("dim") = dims;
+    q.attr("dim") = dims;
+
+    se_e_step(&input, theta.begin(), p.begin(), q_raw.begin(), q.begin());
+
+    releaseParametricData(&data);
+    releaseQMethodStrings(&params);
+    return Rcpp::List::create(Rcpp::_["p"] = p, Rcpp::_["q_raw"] = q_raw, Rcpp::_["q"] = q);
+}
+
+// [[Rcpp::export]]
+Rcpp::List OakesTermsParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
+                                Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
+                                Rcpp::NumericVector theta, Rcpp::NumericVector h, Rcpp::String em_method,
+                                Rcpp::String monte_method, Rcpp::NumericVector monte_error,
+                                Rcpp::IntegerVector monte_iter, Rcpp::String LP_method)
+{
+    ParametricData data = convertParametricData(candidate_matrix, group_matrix, attribute_matrix, group_attributes,
+                                                group_matrix.ncol());
+    std::string method = em_method;
+    std::string adjust = LP_method;
+    std::string monteMethod = monte_method;
+    QMethodInput params = initializeQMethodInput(method, 1000, 3000, monte_iter[0], monte_error[0], 0, monteMethod,
+                                                 false, adjust, false, false, "average");
+    SEInput input = makeSEInput(&data, method, params, adjust);
+
+    const int d = theta.size();
+    Rcpp::NumericMatrix H_Q(d, d), D(d, d), U_b(group_matrix.nrow(), d);
+    Rcpp::IntegerVector regime_changes(d);
+    OakesTerms terms;
+    terms.H_Q = H_Q.begin();
+    terms.D = D.begin();
+    terms.U_b = U_b.begin();
+    terms.regime_changes = regime_changes.begin();
+
+    oakes_terms(&input, theta.begin(), h.begin(), &terms);
+
+    releaseParametricData(&data);
+    releaseQMethodStrings(&params);
+    return Rcpp::List::create(Rcpp::_["H_Q"] = H_Q, Rcpp::_["D"] = D, Rcpp::_["U_b"] = U_b,
+                              Rcpp::_["regime_changes"] = regime_changes,
+                              Rcpp::_["units_projected"] = terms.units_projected,
+                              Rcpp::_["units_lp"] = terms.units_lp, Rcpp::_["units_kl"] = terms.units_kl,
+                              Rcpp::_["units_changed"] = terms.units_changed);
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericVector LocalVarianceParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
+                                            Rcpp::NumericMatrix attribute_matrix,
+                                            Rcpp::NumericVector group_attributes, Rcpp::NumericVector theta,
+                                            Rcpp::NumericVector h, Rcpp::String em_method, Rcpp::String monte_method,
+                                            Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter,
+                                            Rcpp::String LP_method, Rcpp::NumericMatrix vcov)
+{
+    ParametricData data = convertParametricData(candidate_matrix, group_matrix, attribute_matrix, group_attributes,
+                                                group_matrix.ncol());
+    std::string method = em_method;
+    std::string adjust = LP_method;
+    std::string monteMethod = monte_method;
+    QMethodInput params = initializeQMethodInput(method, 1000, 3000, monte_iter[0], monte_error[0], 0, monteMethod,
+                                                 false, adjust, false, false, "average");
+    SEInput input = makeSEInput(&data, method, params, adjust);
+
+    const int B = group_matrix.nrow();
+    const int G = group_matrix.ncol();
+    const int C = candidate_matrix.ncol();
+    Rcpp::NumericVector var_q(B * G * C);
+    var_q.attr("dim") = Rcpp::IntegerVector::create(G, C, B);
+
+    local_variances(&input, theta.begin(), h.begin(), vcov.begin(), var_q.begin());
+
+    releaseParametricData(&data);
+    releaseQMethodStrings(&params);
+    return var_q;
+}
+
+// [[Rcpp::export]]
+Rcpp::List DeltaMethodParametric(Rcpp::NumericMatrix group_matrix, Rcpp::NumericMatrix attribute_matrix,
+                                 Rcpp::NumericVector group_attributes, Rcpp::NumericVector theta,
+                                 Rcpp::IntegerVector candidates, Rcpp::NumericMatrix vcov)
+{
+    Matrix W = convertToMatrix(group_matrix);
+    Matrix V = attribute_matrix.ncol() > 0 ? convertToMatrix(attribute_matrix)
+                                           : Matrix{NULL, group_matrix.nrow(), 0};
+    Matrix T = convertGroupAttributes(group_attributes, group_matrix.nrow(), group_matrix.ncol());
+
+    const int B = group_matrix.nrow();
+    const int G = group_matrix.ncol();
+    const int C = candidates[0];
+    Rcpp::NumericVector var_p(B * G * C);
+    var_p.attr("dim") = Rcpp::IntegerVector::create(G, C, B);
+    Rcpp::NumericMatrix var_p_bar(G, C), grad_p_bar(G * C, theta.size());
+
+    delta_method_p(&W, &V, T.cols > 0 ? &T : NULL, theta.begin(), C, vcov.begin(), var_p.begin(), var_p_bar.begin(),
+                   grad_p_bar.begin());
+
+    releaseMatrix(&W);
+    releaseMatrix(&V);
+    if (T.cols > 0)
+        releaseMatrix(&T);
+    return Rcpp::List::create(Rcpp::_["var_p"] = var_p, Rcpp::_["var_p_bar"] = var_p_bar,
+                              Rcpp::_["grad_p_bar"] = grad_p_bar);
 }
 
 // ---- Run Group Aggregation Algorithm ---- //

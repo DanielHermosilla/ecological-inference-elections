@@ -2,7 +2,7 @@
 #'
 #' Package that implements the methods of [Ubilla Pavez, P., Hermosilla, D. and Thraves, C. (2026): *"An accurate, fast, and scalable ecological inference algorithm for the R×C case"*. Statistics and Computing, 36, Article 195.](https://link.springer.com/article/10.1007/s11222-026-10946-1)
 #'
-#' Includes a method ([run_em]) to solve the R\eqn{\times}C ecological inference problem using the EM algorithm with different approximation methods for the E-step. Covariates are supported but not required. Standard errors of the estimated probabilities can be computed via bootstrapping ([bootstrap]).
+#' Includes a method ([run_em]) to solve the R\eqn{\times}C ecological inference problem using the EM algorithm with different approximation methods for the E-step. Covariates are supported but not required. Standard errors of the estimated probabilities can be computed via bootstrapping ([bootstrap]) and, for the model with covariates, from Oakes' identity ([standard_errors]).
 #'
 #' It also provides a function that generates synthetic election data ([simulate_election]) and a function that imports real election data ([chile_election_2021]) from the Chilean first-round presidential election of 2021.
 #'
@@ -40,7 +40,7 @@
 #' @useDynLib fastei, .registration = TRUE
 #' @import Rcpp
 #' @importFrom Rcpp evalCpp
-#' @importFrom stats logLik pt rgamma rmultinom pnorm rnorm runif
+#' @importFrom stats logLik pt rgamma rmultinom pnorm rnorm runif vcov
 #' @importFrom utils modifyList tail write.csv
 NULL
 

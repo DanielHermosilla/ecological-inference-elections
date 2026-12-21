@@ -45,6 +45,29 @@
     )
 }
 
+#' Names of the entries of theta, in the order of `.pack_theta()`.
+#' @noRd
+.theta_names <- function(groups, candidates, v_names, t_names) {
+    unlist(lapply(candidates, function(c) {
+        c(
+            sprintf("alpha[%s,%s]", groups, c),
+            if (length(v_names) > 0L) sprintf("beta[%s,%s]", c, v_names),
+            if (length(t_names) > 0L) {
+                sprintf(
+                    "gamma[%s,%s,%s]", rep(groups, each = length(t_names)), c,
+                    rep(t_names, times = length(groups))
+                )
+            }
+        )
+    }), use.names = FALSE)
+}
+
+#' Labels of a dimension: its names or, without them, a prefix followed by the index.
+#' @noRd
+.dim_labels <- function(names, n, prefix) {
+    if (n == 0L) character(0) else if (is.null(names)) paste0(prefix, seq_len(n)) else names
+}
+
 #' Checks the starting values given by the user and returns the initial theta. Missing ones start at zero.
 #' @noRd
 .initial_theta <- function(alpha_init, beta_init, gamma_init, design, num_candidates, caller) {

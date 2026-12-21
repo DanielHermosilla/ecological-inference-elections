@@ -146,6 +146,20 @@ run_em(X = X, W = W, V = matrix(covariate))$beta
 
 The same covariate cannot be included in both `V` and `T`.
 
+## Standard errors
+
+`standard_errors()` computes the standard errors of the coefficients from Oakes' identity, without resampling, and those of the global probabilities $P_{gc}$ by the delta method. It needs $2d$ additional E-steps, where $d$ is the number of coefficients. The standard errors assume that the EM reached its fixed point, so the model should be fitted with a strict `param_threshold`. Without the adjustment of the conditional probabilities to the margins (`adjust_prob_cond_method = ""`), the estimates are a fixed point of the EM:
+
+```{r}
+fit <- run_em(X = X, W = W, T = array(covariate, dim = c(100, 2, 1)),
+              param_threshold = 1e-8, adjust_prob_cond_method = "")
+se <- standard_errors(fit)
+se$gamma
+se$p_bar
+```
+
+With `estimator = "sandwich"` the variance is robust to a misspecified model, and it is preferable when there are many electoral units. `vcov()` returns the variance matrix of all the coefficients.
+
 ## Reducing dimensionality with PCA
 
 When working with a large number of covariates, it may be advantageous to reduce dimensionality using Principal Component Analysis (PCA). Dimensionality reduction can improve both computational efficiency and model interpretability. The function `PCA` allows the covariate matrix `V` to be transformed prior to running the EM algorithm.

@@ -25,6 +25,22 @@ bootstrapParametricAlg <- function(candidate_matrix, group_matrix, attribute_mat
     .Call(`_fastei_bootstrapParametricAlg`, candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, maximum_iterations, nboot, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, symmetric, symmetric_weight_method)
 }
 
+EStepParametric <- function(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, em_method, monte_method, monte_error, monte_iter, LP_method) {
+    .Call(`_fastei_EStepParametric`, candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, em_method, monte_method, monte_error, monte_iter, LP_method)
+}
+
+OakesTermsParametric <- function(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, h, em_method, monte_method, monte_error, monte_iter, LP_method) {
+    .Call(`_fastei_OakesTermsParametric`, candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, h, em_method, monte_method, monte_error, monte_iter, LP_method)
+}
+
+LocalVarianceParametric <- function(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, h, em_method, monte_method, monte_error, monte_iter, LP_method, vcov) {
+    .Call(`_fastei_LocalVarianceParametric`, candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, h, em_method, monte_method, monte_error, monte_iter, LP_method, vcov)
+}
+
+DeltaMethodParametric <- function(group_matrix, attribute_matrix, group_attributes, theta, candidates, vcov) {
+    .Call(`_fastei_DeltaMethodParametric`, group_matrix, attribute_matrix, group_attributes, theta, candidates, vcov)
+}
+
 groupAgg <- function(sd_statistic, sd_threshold, feasible, candidate_matrix, group_matrix, nboot, em_method, probability_method, maximum_iterations, maximum_seconds, stopping_threshold, log_stopping_threshold, compute_ll, verbose, step_size, samples, monte_method, monte_error, monte_iter, miniterations, LP_method, project_every, initial_probabilities) {
     .Call(`_fastei_groupAgg`, sd_statistic, sd_threshold, feasible, candidate_matrix, group_matrix, nboot, em_method, probability_method, maximum_iterations, maximum_seconds, stopping_threshold, log_stopping_threshold, compute_ll, verbose, step_size, samples, monte_method, monte_error, monte_iter, miniterations, LP_method, project_every, initial_probabilities)
 }
