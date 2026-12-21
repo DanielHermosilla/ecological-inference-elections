@@ -2,14 +2,14 @@
 
 #' Inputs of the standard errors: theta_hat, the design and the E-step configuration of the fit.
 #' @noRd
-.se_inputs <- function(object, caller) {
+.se_inputs <- function(object, caller, allow_symmetric = FALSE) {
     if (!inherits(object, "eim")) {
         stop(caller, ": The object must be initialized with the eim() function.")
     }
     if (!.is_parametric(object) || is.null(object$alpha) || is.null(object$prob) || length(dim(object$prob)) != 3L) {
         stop(caller, ": it needs a parametric fit, computed with run_em() using 'V' or 'T'.")
     }
-    if (!is.null(object$prob_inv) || !is.null(object$symmetric_weight_method)) {
+    if (!allow_symmetric && (!is.null(object$prob_inv) || !is.null(object$symmetric_weight_method))) {
         stop(caller, ": standard errors are not available for symmetric fits.")
     }
 
@@ -36,6 +36,18 @@
         monte_error = as.numeric(if (is.null(object$mvncdf_error)) 1e-3 else object$mvncdf_error),
         monte_iter = as.integer(if (is.null(object$mvncdf_samples)) 5000L else object$mvncdf_samples)
     )
+}
+
+#' Names of the estimated coordinates of theta, as in vcov().
+#' @noRd
+.se_theta_names <- function(input) {
+    design <- input$design
+    .theta_names(
+        .dim_labels(colnames(input$W), input$G, "g"),
+        .dim_labels(colnames(input$X), input$C, "c")[-input$C],
+        .dim_labels(colnames(input$V), design$Av, "v"),
+        .dim_labels(dimnames(design$T)[[3]], design$At, "t")
+    )[input$free]
 }
 
 #' Steps of the central differences. A scalar is scaled as `h * max(1, |theta_j|)`.
@@ -97,12 +109,7 @@
         input$monte_method, input$monte_error, input$monte_iter, input$adjust
     )
 
-    theta_names <- .theta_names(
-        .dim_labels(colnames(input$W), input$G, "g"),
-        .dim_labels(colnames(input$X), input$C, "c")[-input$C],
-        .dim_labels(colnames(input$V), design$Av, "v"),
-        .dim_labels(dimnames(design$T)[[3]], design$At, "t")
-    )[free]
+    theta_names <- .se_theta_names(input)
     # A = -(d2Q/dtheta dtheta' + d2Q/dtheta dtheta'')
     A <- -(terms$H_Q + terms$D)[free, free, drop = FALSE]
     dimnames(A) <- list(theta_names, theta_names)
