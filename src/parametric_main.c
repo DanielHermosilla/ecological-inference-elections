@@ -57,6 +57,28 @@ SOFTWARE.
 #endif
 #undef I
 
+// Newton settings. The gradient of each coefficient is divided by its scale, sum_bg w_bg |m_bgj|, so the tolerance does
+// not depend on the number of voters. The final M-step, run once the EM converges, also stops on a small step.
+// We try to make the last step stricter, since the algorithm already converged.
+#define NEWTON_GRAD_TOL 1e-7
+#define FINAL_NEWTON_ITERATIONS 50
+#define FINAL_NEWTON_STEP_TOL 1e-8
+#define FINAL_NEWTON_OBJECTIVE_TOL 1e-10
+#define FINAL_NEWTON_HESSIAN_DAMPING 1e-6
+
+// Codes of `finish_id`, the same as in the non-parametric EM
+#define FINISH_CONVERGED 0
+#define FINISH_MAXTIME 1
+#define FINISH_MAXITER 2
+#define FINISH_NONFINITE_LL 3
+
+typedef struct
+{
+    int updates;           // Newton steps taken
+    double final_gradient; // Largest normalized |gradient| at the last evaluation
+    bool converged;
+} NewtonResult;
+
 /*
  * State of one direction of the parametric EM.
  *
@@ -700,40 +722,84 @@ static void compute_hessian(const Matrix *W, EMBuffers *buf)
     }
 }
 
-// Damped Newton method with an Armijo line search. It starts at buf->theta, which receives the result.
-static void Newton_damped(const Matrix *W, EMBuffers *buf, double tol, int max_iter, double armijo,
-                          double backtracking)
+// Scale of each coefficient: max(1, sum_bg w_bg |m_bgj|), the size of its gradient when every residual is one
+static void gradient_scale(const Matrix *W, EMBuffers *buf, double *scale)
+{
+    memset(scale, 0, (size_t)buf->D * sizeof(double));
+    for (int b = 0; b < buf->B; b++)
+    {
+        for (int g = 0; g < buf->G; g++)
+        {
+            const double w = MATRIX_AT_PTR(W, b, g);
+            for (int c = 0; c < buf->C - 1; c++)
+            {
+                m_bg_entries(buf, b, g, c, buf->m_index, buf->m_value);
+                for (int k = 0; k < buf->nnz; ++k)
+                    scale[c * buf->dim_phi + buf->m_index[k]] += w * fabs(buf->m_value[k]);
+            }
+        }
+    }
+    for (int j = 0; j < buf->D; ++j)
+        scale[j] = fmax(1.0, scale[j]);
+}
+
+static double normalized_gradient(const EMBuffers *buf, const double *scale)
+{
+    double measure = 0.0;
+    for (int j = 0; j < buf->D; ++j)
+        measure = fmax(measure, fabs(buf->gvec[j]) / scale[j]);
+    return measure;
+}
+
+/*
+ * Damped Newton method with an Armijo line search. It starts at buf->theta, which receives the result.
+ *
+ * It stops when the normalized gradient is below NEWTON_GRAD_TOL, after at least one step unless `final`, or after
+ * `max_iter` steps. The Hessian is damped as
+ * H <- (1 - damping) H + damping * max_diag * I. With `final`, the damping is small and it also stops when both the
+ * relative step and the relative change of the objective are negligible.
+ */
+static NewtonResult Newton_damped(const Matrix *W, EMBuffers *buf, double damping, int max_iter, bool final,
+                                  double armijo, double backtracking)
 {
     const int D = buf->D;
     double *theta = (double *)Calloc(D, double);
     double *theta_trial = (double *)Calloc(D, double);
+    double *scale = (double *)Calloc(D, double);
     memcpy(theta, buf->theta, (size_t)D * sizeof(double));
+    gradient_scale(W, buf, scale);
+    if (final)
+        damping = FINAL_NEWTON_HESSIAN_DAMPING;
 
-    for (int iter = 0; iter < max_iter; iter++)
+    NewtonResult result = {.updates = 0, .final_gradient = INFINITY, .converged = false};
+    for (int iter = 0; iter <= max_iter; iter++)
     {
         // ---- Evaluate loss and gradient at the current point
         getProbability(buf, theta);
         const double f0 = objective_function(W, buf);
         compute_gradient(W, buf);
 
-        // Convergence check
-        double g_inf = 0;
-        for (int i = 0; i < D; i++)
-            g_inf = fmax(g_inf, fabs(buf->gvec[i]));
-        if (g_inf < tol)
+        // Convergence check. Within the EM, the first step is always taken: a skipped M-step would leave the
+        // probabilities unchanged and the EM would take it for convergence.
+        result.final_gradient = normalized_gradient(buf, scale);
+        if (result.final_gradient < NEWTON_GRAD_TOL && (final || iter > 0))
+        {
+            result.converged = true;
+            break;
+        }
+        // The last pass only evaluates the gradient at the result
+        if (iter == max_iter)
             break;
 
-        // Hessian damping: H <- (1-eta) H + eta * max_diag * I
         compute_hessian(W, buf);
-        const double eta = tol;
         double max_diag = MATRIX_AT(buf->H, 0, 0);
         for (int i = 1; i < D; ++i)
             max_diag = fmax(max_diag, MATRIX_AT(buf->H, i, i));
         for (int j = 0; j < D; ++j)
         {
             for (int i = 0; i < D; ++i)
-                MATRIX_AT(buf->H, i, j) *= 1.0 - eta;
-            MATRIX_AT(buf->H, j, j) += eta * max_diag;
+                MATRIX_AT(buf->H, i, j) *= 1.0 - damping;
+            MATRIX_AT(buf->H, j, j) += damping * max_diag;
         }
 
         // solve_linear_system() solves H v = -g, so the ascent step is -v
@@ -748,27 +814,45 @@ static void Newton_damped(const Matrix *W, EMBuffers *buf, double tol, int max_i
         // Armijo backtracking line search
         double t = 1.0; // We start with t = 1
         const double t_min = 1e-10;
-        while (1)
+        double f_trial = f0;
+        bool accepted = false;
+        while (t >= t_min)
         {
             for (int i = 0; i < D; i++)
                 theta_trial[i] = theta[i] + t * buf->vvec[i];
             getProbability(buf, theta_trial);
-            if (objective_function(W, buf) <= f0 + armijo * t * gv)
+            f_trial = objective_function(W, buf);
+            if (f_trial <= f0 + armijo * t * gv)
+            {
+                accepted = true;
                 break;
+            }
             t *= backtracking;
-            if (t < t_min)
-                break;
         }
-        if (t < t_min)
+        if (!accepted)
             t = t_min;
 
+        double step = 0.0;
         for (int i = 0; i < D; i++)
+        {
+            step = fmax(step, fabs(t * buf->vvec[i]) / (1.0 + fabs(theta[i])));
             theta[i] += t * buf->vvec[i];
+        }
+        result.updates += 1;
+
+        if (final && accepted && step < FINAL_NEWTON_STEP_TOL &&
+            fabs(f_trial - f0) / (1.0 + fabs(f0)) < FINAL_NEWTON_OBJECTIVE_TOL)
+        {
+            result.converged = true;
+            break;
+        }
     } // --- Newton iteration finishes
 
     memcpy(buf->theta, theta, (size_t)D * sizeof(double));
     Free(theta);
     Free(theta_trial);
+    Free(scale);
+    return result;
 }
 
 static double compute_ll_multinomial_log(const Matrix *X, // BxC
@@ -859,9 +943,10 @@ static double compute_ll_parametric(const char *q_method, Matrix *X, Matrix *W, 
     return compute_ll_multinomial_log(X, W, buf);
 }
 
-static void M_step(const Matrix *W, EMBuffers *buf, const double tol, const int maxnewton)
+// `damping` is 1 / (iteration + 1) during the EM. With `final`, Newton runs up to FINAL_NEWTON_ITERATIONS steps.
+static NewtonResult M_step(const Matrix *W, EMBuffers *buf, const double damping, const int maxnewton, bool final)
 {
-    Newton_damped(W, buf, tol, maxnewton, 0.5, 0.5);
+    return Newton_damped(W, buf, damping, final ? FINAL_NEWTON_ITERATIONS : maxnewton, final, 0.5, 0.5);
 }
 
 static void average_expected_outcomes_update_q(const Matrix *X, const Matrix *W, EMBuffers *forward, EMBuffers *reverse)
@@ -974,10 +1059,23 @@ static void apply_joint_kl_or_lp(Matrix *X, Matrix *W, EMBuffers *forward, EMBuf
     }
 }
 
+static double elapsed_seconds(const struct timespec *start)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC_RAW, &now);
+    return (double)(now.tv_sec - start->tv_sec) + (double)(now.tv_nsec - start->tv_nsec) * 1e-9;
+}
+
+static void print_final_newton(const char *direction, const NewtonResult *result)
+{
+    Rprintf("Final M-step%s: %d Newton step%s, normalized gradient = %.3e, converged = %s.\n", direction,
+            result->updates, result->updates == 1 ? "" : "s", result->final_gradient, result->converged ? "yes" : "no");
+}
+
 Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int maxiter,
                      const double maxtime, const double ll_threshold, const double param_threshold,
                      const char *parametric_convergence, const int maxnewton, const bool verbose,
-                     double *out_elapsed, int *total_iterations, double *logLikelihood, Matrix **out_q,
+                     double *out_elapsed, int *total_iterations, int *finish_id, double *logLikelihood, Matrix **out_q,
                      Matrix **out_expected, const char *adjust_prob_cond_method, bool adjust_prob_cond_every,
                      const char *q_method, QMethodInput *q_params, bool reverse)
 {
@@ -1015,6 +1113,7 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, 
     double tol = 1.0;
     const bool use_probability_convergence = strcmp(parametric_convergence, "log_likelihood") != 0;
     Matrix *old_prob = use_probability_convergence ? alloc_matrix_array(B, G, buf.C) : NULL;
+    int finish = FINISH_MAXITER;
     for (int iter = 0; iter < maxiter; iter++)
     {
         *total_iterations += 1;
@@ -1024,7 +1123,7 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, 
             copy_matrix_array(old_prob, buf.prob, B);
         if (adjust_prob_cond_every)
             adjust_q(X, W, &buf, adjust_prob_cond_method, &norm, scale_factors);
-        M_step(W, &buf, tol, maxnewton);
+        M_step(W, &buf, tol, maxnewton, false);
         new_ll = compute_ll_parametric(q_method, X, W, &buf, exact_ctx, q_params);
 
         // Check if the user want to interrupt the process
@@ -1053,21 +1152,41 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, 
                 : fabs(new_ll - current_ll) <= ll_threshold || current_ll >= new_ll;
         if (converged)
         {
+            finish = FINISH_CONVERGED;
             if (verbose)
             {
                 Rprintf("Converged after %d iterations.\n", iter + 1);
             }
             break;
         }
+        if (!isfinite(new_ll))
+        {
+            finish = FINISH_NONFINITE_LL;
+            break;
+        }
+        if (elapsed_seconds(&t0) >= maxtime)
+        {
+            finish = FINISH_MAXTIME;
+            if (verbose)
+                Rprintf("Time limit reached.\n");
+            break;
+        }
         current_ll = new_ll;
     }
+    if (finish == FINISH_MAXITER && verbose)
+        Rprintf("Maximum number of iterations reached without convergence.\n");
     // Closing of the algorithm.
-    // Final E-step, one adjustment of q, and the M-step.
+    // Final E-step, one adjustment of q, and the M-step. After convergence, the M-step is solved to high precision, so
+    // the returned parameters maximize the expected log-likelihood of the returned q.
+    const bool converged = finish == FINISH_CONVERGED;
     E_step(X, W, &buf, q_method, q_params, exact_ctx, NULL);
     if (use_adjustment)
-    {
         adjust_q(X, W, &buf, adjust_prob_cond_method, &norm, scale_factors);
-        M_step(W, &buf, tol, maxnewton);
+    if (use_adjustment || converged)
+    {
+        NewtonResult final_newton = M_step(W, &buf, tol, maxnewton, converged);
+        if (verbose && converged)
+            print_final_newton("", &final_newton);
     }
     // Newton may leave the probabilities of a trial step in the buffer
     getProbability(&buf, buf.theta);
@@ -1086,8 +1205,8 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, 
     }
 
     // The log-likelihood belongs to the returned parameters. It goes after copying q because it may run an E-step,
-    // which overwrites it. Without an adjustment, the last iteration already evaluated these parameters.
-    if (use_adjustment)
+    // which overwrites it. Without a final M-step, the last iteration already evaluated these parameters.
+    if (use_adjustment || converged)
         new_ll = compute_ll_parametric(q_method, X, W, &buf, exact_ctx, q_params);
 
     clock_gettime(CLOCK_MONOTONIC_RAW, &t1);
@@ -1097,6 +1216,8 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, 
     double nsec = (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
     *out_elapsed = sec + nsec;
     *logLikelihood = new_ll;
+    if (finish_id != NULL)
+        *finish_id = finish;
 
     memcpy(theta->data, buf.theta, (size_t)buf.D * sizeof(double));
     Matrix *finalProb = buf.prob;
@@ -1119,7 +1240,7 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, 
 Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int maxiter,
                                const double maxtime, const double ll_threshold, const double param_threshold,
                                const char *parametric_convergence, const int maxnewton, const bool verbose,
-                               double *out_elapsed, int *total_iterations, double *logLikelihood, Matrix **out_q,
+                               double *out_elapsed, int *total_iterations, int *finish_id, double *logLikelihood, Matrix **out_q,
                                Matrix **out_expected, const char *adjust_prob_cond_method, bool adjust_prob_cond_every,
                                const char *q_method, QMethodInput *q_params)
 {
@@ -1159,6 +1280,7 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matri
     const bool use_probability_convergence = strcmp(parametric_convergence, "log_likelihood") != 0;
     Matrix *old_prob_forward = use_probability_convergence ? alloc_matrix_array(B, G, C) : NULL;
     Matrix *old_prob_reverse = use_probability_convergence ? alloc_matrix_array(B, C, G) : NULL;
+    int finish = FINISH_MAXITER;
 
     for (int iter = 0; iter < maxiter; ++iter)
     {
@@ -1180,8 +1302,8 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matri
 
         average_expected_outcomes_update_q(X, W, &forward, &reverse);
 
-        M_step(W, &forward, tol, maxnewton);
-        M_step(X, &reverse, tol, maxnewton);
+        M_step(W, &forward, tol, maxnewton, false);
+        M_step(X, &reverse, tol, maxnewton, false);
 
         new_ll_forward = compute_ll_parametric(q_method, X, W, &forward, exact_forward, q_params);
         new_ll_reverse = compute_ll_parametric(q_method, W, X, &reverse, exact_reverse, q_params);
@@ -1218,8 +1340,21 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matri
         }
         if (converged_forward && converged_reverse)
         {
+            finish = FINISH_CONVERGED;
             if (verbose)
                 Rprintf("Parametric symmetric EM converged after %d iterations.\n", iter + 1);
+            break;
+        }
+        if (!isfinite(new_ll_forward) || !isfinite(new_ll_reverse))
+        {
+            finish = FINISH_NONFINITE_LL;
+            break;
+        }
+        if (elapsed_seconds(&t0) >= maxtime)
+        {
+            finish = FINISH_MAXTIME;
+            if (verbose)
+                Rprintf("Time limit reached.\n");
             break;
         }
 
@@ -1236,8 +1371,14 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matri
     if (use_lp)
         apply_joint_or_separate_lp(X, W, &forward, &reverse);
 
-    M_step(W, &forward, tol, maxnewton);
-    M_step(X, &reverse, tol, maxnewton);
+    const bool converged = finish == FINISH_CONVERGED;
+    NewtonResult final_forward = M_step(W, &forward, tol, maxnewton, converged);
+    NewtonResult final_reverse = M_step(X, &reverse, tol, maxnewton, converged);
+    if (verbose && converged)
+    {
+        print_final_newton(" (forward)", &final_forward);
+        print_final_newton(" (reverse)", &final_reverse);
+    }
     getProbability(&forward, forward.theta);
 
     if (out_q != NULL)
@@ -1263,6 +1404,8 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matri
     double nsec = (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
     *out_elapsed = sec + nsec;
     *logLikelihood = 0.5 * (new_ll_forward + new_ll_reverse);
+    if (finish_id != NULL)
+        *finish_id = finish;
 
     memcpy(theta->data, forward.theta, (size_t)forward.D * sizeof(double));
 

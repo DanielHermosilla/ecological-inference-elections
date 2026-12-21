@@ -287,7 +287,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL) {
 #'
 #' @param gamma_init Optional `g x (c-1) x a` array of initial coefficients of `T`. By default, they are zero. It requires `T`.
 #'
-#' @param maxnewton Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided.
+#' @param maxnewton Maximum number of Newton iterations used in the parametric M-step. Default is 1. Newton stops earlier when the gradient of each coefficient, divided by the number of voters it involves, is below `1e-7`, but it always takes at least one step. Once the EM converges, the last M-step runs up to 50 Newton iterations, so the returned coefficients maximize the expected log-likelihood of the returned `cond_prob`. Ignored if no covariates are provided.
 #'
 #' @param adjust_prob_cond_method An optional string indicating the method to adjust the conditional probability so that for each candidate, the sum product of voters and conditional probabilities across groups equals the votes obtained by the candidate. It can take values: `""` if no adjusting is made, `"lp"` if the adjustment is based on a linear programming that penalizes with L1-norm, `"kl"` if the estimated-count table is projected in KL divergence using iterative proportional fitting, or `"project_lp"`. The default is `"lp"` for Joint-EM (`symmetric = TRUE` and `symmetric_weight_method = "joint"`) and `"project_lp"` otherwise. `"project_lp"` is not supported in Joint-EM: requesting it issues a warning and runs `"lp"` instead. In the other modes it keeps the projection-plus-LP adjustment.
 #'
@@ -386,6 +386,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL) {
 #'       \item \code{2}: Maximum iterations reached.
 #'       \item \code{3}: Non-finite log-likelihood; the algorithm did not converge.
 #'     }
+#'     With covariates and a non-joint symmetric fit, it is the status of the forward run unless the reverse run did not converge.
 #'   }
 #'   \item{message}{The finishing status displayed as a message, matching the status ID value.}
 #'   \item{method}{The method for estimating the conditional probability in the E-step.}

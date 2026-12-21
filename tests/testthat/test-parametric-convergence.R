@@ -19,14 +19,80 @@ test_that("the parametric EM stops at param_threshold on the global probabilitie
     }
     fit <- fit_at(1000)
     last <- fit$iterations
-    change <- function(k) sqrt(sum((global_prob(fit_at(k)) - global_prob(fit_at(k - 1)))^2))
-
-    expect_gt(last, 2)
+    expect_gt(last, 3)
     expect_lt(last, 1000)
-    expect_lt(change(last), 0.001)
+    expect_equal(fit$status, 0L)
+    expect_equal(fit$message, "Converged")
+
+    # Without convergence the iterates are returned as they are. Once the EM converges, the final M-step moves them.
+    change <- function(k) sqrt(sum((global_prob(fit_at(k)) - global_prob(fit_at(k - 1)))^2))
+    expect_equal(fit_at(last - 1)$status, 2L)
     expect_gte(change(last - 1), 0.001)
     expect_equal(fit$param_threshold, 0.001)
     expect_equal(fit$parametric_convergence, "global_probability")
+})
+
+test_that("the final M-step maximizes the expected log-likelihood of the returned q", {
+    sim <- simulate_election(
+        num_ballots = 40, num_candidates = 2, num_groups = 2, ballot_voters = 60,
+        num_covariates = 1, num_districts = 8, seed = 302
+    )
+    fit <- run_em(X = sim$X, W = sim$W, V = sim$V, adjust_prob_cond_method = "")
+    expect_equal(fit$status, 0L)
+
+    group <- factor(rep(1:2, each = 40))
+    v <- rep(sim$V[, 1], 2)
+    regression <- suppressWarnings(stats::glm(
+        as.vector(t(fit$cond_prob[, 1, ])) ~ 0 + group + v,
+        family = stats::binomial(), weights = as.vector(sim$W),
+        control = stats::glm.control(epsilon = 1e-14, maxit = 100)
+    ))
+    expect_equal(unname(stats::coef(regression)), c(fit$alpha[, 1], fit$beta[1, 1]), tolerance = 1e-6)
+})
+
+test_that("a strict param_threshold reaches the fixed point of the EM", {
+    sim <- parametric_sim()
+    strict <- function(fit = NULL) {
+        run_em(
+            X = sim$X, W = sim$W, V = sim$V, method = "mvn_pdf", adjust_prob_cond_method = "",
+            param_threshold = 1e-10, maxiter = 10000,
+            alpha_init = fit$alpha, beta_init = fit$beta
+        )
+    }
+    fit <- strict()
+    again <- strict(fit)
+    expect_equal(fit$status, 0L)
+    expect_lt(max(abs(c(again$alpha - fit$alpha, again$beta - fit$beta))), 1e-6)
+})
+
+test_that("the parametric EM reports why it stopped", {
+    sim <- parametric_sim()
+    for (symmetric in c("no", "joint", "average")) {
+        args <- list(X = sim$X, W = sim$W, V = sim$V)
+        if (symmetric != "no") {
+            args <- c(args, list(symmetric = TRUE, symmetric_weight_method = symmetric))
+        }
+        iterations <- do.call(run_em, c(args, list(maxiter = 2)))
+        expect_equal(iterations$status, 2L, info = symmetric)
+        expect_equal(iterations$message, "Maximum iterations reached", info = symmetric)
+
+        time <- do.call(run_em, c(args, list(maxtime = 0)))
+        expect_equal(time$status, 1L, info = symmetric)
+        expect_equal(time$message, "Maximum time reached", info = symmetric)
+        expect_equal(time$iterations, if (symmetric == "average") 2 else 1, info = symmetric)
+
+        expect_equal(do.call(run_em, args)$status, 0L, info = symmetric)
+    }
+
+    # A two-run fit converges only if the reverse run does
+    forward <- run_em(X = sim$X, W = sim$W, V = sim$V)
+    expect_gt(run_em(X = sim$W, W = sim$X, V = sim$V)$iterations, forward$iterations)
+    both <- run_em(
+        X = sim$X, W = sim$W, V = sim$V, symmetric = TRUE, symmetric_weight_method = "average",
+        maxiter = forward$iterations
+    )
+    expect_equal(both$status, 2L)
+    expect_equal(both$message, "Maximum iterations reached (reverse direction)")
 })
 
 test_that("parametric_convergence selects the stopping rule", {

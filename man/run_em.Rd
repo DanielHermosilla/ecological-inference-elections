@@ -125,7 +125,7 @@ samples for the \code{mvn_cdf} method. The default value is \code{5000}. This ar
 
 \item{adjust_prob_cond_every}{An optional boolean indicating whether to adjust the conditional probability on every iteration (if \code{TRUE}), or only at the conditional probabilities obtained at the end of the EM algorithm (if \code{FALSE}, this is the default). This parameter applies only if \code{adjust_prob_conditional_method} is \code{lp}, \code{kl}, or \code{project_lp}.}
 
-\item{maxnewton}{Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided.}
+\item{maxnewton}{Maximum number of Newton iterations used in the parametric M-step. Default is 1. Newton stops earlier when the gradient of each coefficient, divided by the number of voters it involves, is below \code{1e-7}, but it always takes at least one step. Once the EM converges, the last M-step runs up to 50 Newton iterations, so the returned coefficients maximize the expected log-likelihood of the returned \code{cond_prob}. Ignored if no covariates are provided.}
 
 \item{parametric_convergence}{String with the stopping rule used when \code{V} or \code{T} is supplied. All three also stop at \code{ll_threshold}.
 \itemize{
@@ -179,6 +179,7 @@ The final status ID of the algorithm upon completion:
 \item \code{2}: Maximum iterations reached.
 \item \code{3}: Non-finite log-likelihood; the algorithm did not converge.
 }
+With covariates and a non-joint symmetric fit, it is the status of the forward run unless the reverse run did not converge.
 }
 \item{message}{The finishing status displayed as a message, matching the status ID value.}
 \item{method}{The method for estimating the conditional probability in the E-step.}

@@ -239,14 +239,14 @@ sampling:
         {
             finalProb = EM_Algorithm_Symmetric(
                 &iterX, &iterW, &iterV, iterT_ptr, &thetaR, maxiter, maxtime, ll_threshold, param_threshold,
-                parametric_convergence, maxnewton, false, &elapsed, &total_iter, &log_likelihood, NULL, NULL,
+                parametric_convergence, maxnewton, false, &elapsed, &total_iter, NULL, &log_likelihood, NULL, NULL,
                 adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
         }
         else
         {
             finalProb = EM_Algorithm(
                 &iterX, &iterW, &iterV, iterT_ptr, &thetaR, maxiter, maxtime, ll_threshold, param_threshold,
-                parametric_convergence, maxnewton, false, &elapsed, &total_iter, &log_likelihood, NULL, NULL,
+                parametric_convergence, maxnewton, false, &elapsed, &total_iter, NULL, &log_likelihood, NULL, NULL,
                 adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL, false);
 
             if (use_separate_directions)
@@ -254,7 +254,7 @@ sampling:
                 thetaInvR = createMatrix(theta_inv_size, 1);
                 finalProbInv = EM_Algorithm(
                     &iterW, &iterX, &iterV, iterT_ptr, &thetaInvR, maxiter, maxtime, ll_threshold,
-                    param_threshold, parametric_convergence, maxnewton, false, &elapsed, &total_iter,
+                    param_threshold, parametric_convergence, maxnewton, false, &elapsed, &total_iter, NULL,
                     &log_likelihood, NULL, NULL,
                     adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL, true);
             }

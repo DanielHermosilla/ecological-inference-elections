@@ -703,6 +703,8 @@
     object$iterations <- as.numeric(resulting_values$iter)
     object$logLik <- as.numeric(resulting_values$logLik)
     object$time <- resulting_values$time
+    object$status <- as.integer(resulting_values$finish_id)
+    object$message <- resulting_values$stopping_reason
     object$maxiter <- control$maxiter
     object$maxtime <- control$maxtime
     object$ll_threshold <- control$ll_threshold
@@ -740,6 +742,11 @@
     dimnames(object$expected_outcome_inv) <- dimnames_inv
     object$time <- object$time + inverse$time
     object$iterations <- object$iterations + as.numeric(inverse$iter)
+    # It converged only if both directions did
+    if (object$status == 0L && inverse$finish_id != 0L) {
+        object$status <- as.integer(inverse$finish_id)
+        object$message <- paste(inverse$stopping_reason, "(reverse direction)")
+    }
 
     averaged_expected_outcome <- 0.5 * (object$expected_outcome + aperm(inverse$expected_outcome, c(2, 1, 3)))
     object$expected_outcome <- averaged_expected_outcome

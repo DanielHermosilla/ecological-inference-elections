@@ -397,6 +397,14 @@ static Rcpp::NumericVector consumeTheta(Matrix *theta)
     return result;
 }
 
+// Same messages as the non-parametric EM
+static const char *parametricStoppingReason(int finish)
+{
+    const char *reasons[] = {"Converged", "Maximum time reached", "Maximum iterations reached",
+                             "Non-finite log-likelihood"};
+    return (finish >= 0 && finish < 4) ? reasons[finish] : "Unknown";
+}
+
 // ---- Run Parametric EM Algorithm ---- //
 // [[Rcpp::export]]
 Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
@@ -422,13 +430,14 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
 
     double elapsed = 0.0;
     int total_iter = 0;
+    int finish = 2;
     double logLikelihood = 0.0;
     Matrix *condProbMat = NULL;
     Matrix *expectedMat = NULL;
     Matrix *finalProb = EM_Algorithm(
         &data.X, &data.W, &data.V, data.T_ptr, &thetaR, maximum_iterations[0], maximum_seconds[0],
         log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(), maximum_newton[0], verbose[0],
-        &elapsed, &total_iter, &logLikelihood, &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(),
+        &elapsed, &total_iter, &finish, &logLikelihood, &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(),
         project_every[0], EMAlg.c_str(), &inputParams, reverse[0]);
 
     // ---- Build the (g x c x b) arrays ---- //
@@ -446,7 +455,8 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
     return Rcpp::List::create(Rcpp::_["prob"] = probArr, Rcpp::_["cond_prob"] = condProb,
                               Rcpp::_["expected_outcome"] = expectedOut, Rcpp::_["theta"] = thetaOut,
                               Rcpp::_["time"] = elapsed, Rcpp::_["iter"] = total_iter,
-                              Rcpp::_["logLik"] = logLikelihood);
+                              Rcpp::_["logLik"] = logLikelihood, Rcpp::_["finish_id"] = finish,
+                              Rcpp::_["stopping_reason"] = parametricStoppingReason(finish));
 }
 
 // ---- Run Joint Symmetric Parametric EM Algorithm ---- //
@@ -475,13 +485,14 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
 
     double elapsed = 0.0;
     int total_iter = 0;
+    int finish = 2;
     double logLikelihood = 0.0;
     Matrix *condProbMat = NULL;
     Matrix *expectedMat = NULL;
     Matrix *finalProb = EM_Algorithm_Symmetric(
         &data.X, &data.W, &data.V, data.T_ptr, &thetaR, maximum_iterations[0], maximum_seconds[0],
         log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(), maximum_newton[0], verbose[0],
-        &elapsed, &total_iter, &logLikelihood, &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(),
+        &elapsed, &total_iter, &finish, &logLikelihood, &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(),
         project_every[0], EMAlg.c_str(), &inputParams);
 
     // ---- Build the (g x c x b) arrays ---- //
@@ -499,7 +510,8 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
     return Rcpp::List::create(Rcpp::_["prob"] = probArr, Rcpp::_["cond_prob"] = condProb,
                               Rcpp::_["expected_outcome"] = expectedOut, Rcpp::_["theta"] = thetaOut,
                               Rcpp::_["time"] = elapsed, Rcpp::_["iter"] = total_iter,
-                              Rcpp::_["logLik"] = logLikelihood);
+                              Rcpp::_["logLik"] = logLikelihood, Rcpp::_["finish_id"] = finish,
+                              Rcpp::_["stopping_reason"] = parametricStoppingReason(finish));
 }
 
 // ---- Run Parametric Bootstrapping Algorithm ---- //

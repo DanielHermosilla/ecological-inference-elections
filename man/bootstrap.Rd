@@ -39,7 +39,7 @@ EM algorithm.}
 
 \item{seed}{An optional integer indicating the random seed for the randomized algorithms. This argument is only applicable if \code{initial_prob = "random"} or \code{method} is either \code{"mcmc"} or \code{"mvn_cdf"}. Aditionally, it sets the random draws of the ballot boxes.}
 
-\item{maxnewton}{Maximum number of Newton iterations used in the parametric M-step. Default is 1. Ignored if no covariates are provided.}
+\item{maxnewton}{Maximum number of Newton iterations used in the parametric M-step. Default is 1. Newton stops earlier when the gradient of each coefficient, divided by the number of voters it involves, is below \code{1e-7}, but it always takes at least one step. Once the EM converges, the last M-step runs up to 50 Newton iterations, so the returned coefficients maximize the expected log-likelihood of the returned \code{cond_prob}. Ignored if no covariates are provided.}
 
 \item{symmetric}{A boolean indicating whether every bootstrap replicate uses symmetric estimation. The default value is \code{FALSE}.}
 
