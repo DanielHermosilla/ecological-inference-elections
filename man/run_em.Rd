@@ -232,7 +232,15 @@ candidate. A covariate of \code{V} has the same effect on every group, and a cov
 let the effect of a covariate of the ballot box differ across groups, repeat it over the groups in \code{T} and leave it out
 of \code{V}.
 
-The function warns when the covariates do not identify the coefficients. See \link{check_identification}.
+The function warns when the covariates do not identify the coefficients, which happens in three cases:
+\itemize{
+\item A covariate of \code{T} does not vary across the ballot boxes of a group. Its effect cannot be separated from
+\code{alpha}, so it is not estimated and \code{gamma} is \code{NA} there.
+\item The covariates are collinear, among themselves or with the group effects. Different coefficients then give
+the same probabilities: the probabilities can be used, but the coefficients should not be interpreted.
+\item Too many ballot boxes have groups of the same size. Two such groups can swap their probabilities without
+changing the likelihood, so the coefficients may not be identified.
+}
 }
 
 \examples{

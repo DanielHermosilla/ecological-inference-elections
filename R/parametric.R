@@ -246,15 +246,16 @@
     ranks <- .design_ranks(design)
     if (ranks$rank_M < ranks$columns) {
         warning(
-            caller, ": the covariates are collinear (rank ", ranks$rank_M, " for ", ranks$columns,
-            " coefficients per candidate), so the coefficients are not unique. See ?check_identification.",
+            caller, ": the covariates are collinear, among themselves or with the group effects (rank ", ranks$rank_M,
+            " for ", ranks$columns, " coefficients per candidate). Different coefficients give the same probabilities, ",
+            "so the probabilities can be used but the coefficients should not be interpreted.",
             call. = FALSE
         )
     } else if (ranks$rank_M_L < ranks$columns) {
         warning(
             caller, ": the coefficients may not be identified, because too many ballot boxes have groups of the same ",
-            "size (rank ", ranks$rank_M_L, " for ", ranks$columns,
-            " coefficients per candidate). See ?check_identification.",
+            "size, which can swap their probabilities without changing the likelihood (rank ", ranks$rank_M_L,
+            " for ", ranks$columns, " coefficients per candidate over the groups whose size is not repeated).",
             call. = FALSE
         )
     }
@@ -297,52 +298,22 @@
     parts
 }
 
-#' Checks if the parameters of a parametric model are identified
+#' Rank conditions of the covariates, for the tests and for diagnosing a fit.
 #'
-#' The logit of candidate `c` for group `g` in ballot box `b` is linear in the coefficients `alpha`, `beta` and `gamma`.
-#' This function computes the rank of the matrix of that linear model, which has one row per ballot box and group with
-#' voters and one column per coefficient of a candidate. [run_em] and [bootstrap] run the same check and warn when it
-#' fails.
-#'
-#' @param object An [eim] object with `V` or `T`.
-#'
-#' @details
-#' If the matrix does not have full column rank, the covariates are collinear, either among themselves or with the group
-#' effects, and different coefficients give the same probabilities.
-#'
-#' Two groups with the same number of voters in a ballot box can swap their probabilities there without changing the
-#' likelihood. The second check therefore uses only the rows of the groups whose size differs from that of every other
-#' group in the ballot box. If that matrix has full column rank, the likelihood identifies the coefficients.
-#'
-#' The covariates in `T` that do not vary across ballot boxes for a group are left out, since their effect cannot be
-#' separated from `alpha`.
-#'
-#' @return A list with
-#' \describe{
-#'   \item{columns}{The number of coefficients per candidate.}
-#'   \item{pairs}{The number of pairs of ballot box and group with voters.}
-#'   \item{distinguishable_pairs}{The number of those pairs whose group size is not repeated in the ballot box.}
-#'   \item{rank_M}{The rank over every pair with voters.}
-#'   \item{rank_M_L}{The rank over the distinguishable pairs.}
-#'   \item{concave}{`TRUE` if `rank_M` equals `columns`: the M-step has a single solution.}
-#'   \item{identified}{`TRUE` if `rank_M_L` equals `columns`.}
-#' }
-#'
-#' @seealso [run_em]
-#'
-#' @examples
-#' sim <- simulate_election(
-#'     num_ballots = 30, num_candidates = 2, num_groups = 2,
-#'     num_covariates = 1, num_districts = 3, seed = 1
-#' )
-#' check_identification(sim)$identified
-#' @export
-check_identification <- function(object) {
+#' The logit is linear in the coefficients, with design matrix `M`: one row `m_bg'` per pair `(b, g)` with voters and
+#' one column per coefficient of a candidate. If `M` does not have full column rank, the covariates are collinear, among
+#' themselves or with the group effects, and the M-step has no unique solution (`concave` is FALSE). Two groups with the
+#' same number of voters in a ballot box can swap their probabilities there without changing the likelihood, so the
+#' second rank uses only the rows of groups whose size is not repeated in the ballot box (`M_L`). If it is full, the
+#' likelihood identifies the coefficients (`identified`). Columns of `T` that do not vary within a group are left out.
+#' `.validate_design()` turns both conditions into warnings.
+#' @noRd
+.check_identification <- function(object) {
     if (!inherits(object, "eim")) {
-        stop("check_identification: The object must be initialized with the eim() function.")
+        stop("The object must be initialized with the eim() function.")
     }
     if (!.is_parametric(object)) {
-        stop("check_identification: This function requires an object with 'V' or 'T'.")
+        stop("The identification check requires an object with 'V' or 'T'.")
     }
     ranks <- .design_ranks(.parametric_design(object))
     ranks$concave <- ranks$rank_M == ranks$columns

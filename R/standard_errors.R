@@ -71,7 +71,7 @@
     if (!is.finite(condition_number) || condition_number > 1 / .Machine$double.eps) {
         warning(sprintf(
             "%s: A is numerically singular (condition number %.3g), so the standard errors are NA. %s",
-            caller, condition_number, "check_identification() may help."
+            caller, condition_number, "The covariates may not identify the coefficients."
         ), call. = FALSE)
         return(list(inverse = failed, condition_number = condition_number))
     }

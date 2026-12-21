@@ -182,12 +182,12 @@ test_that("the same covariate cannot be in V and T", {
     expect_error(run_em(X = data$X, W = data$W, V = data$V, T = 3 * same + 2), "same covariate")
 })
 
-test_that("check_identification computes both rank conditions", {
+test_that("the identification check computes both rank conditions", {
     W <- rbind(c(5, 5), c(4, 6), c(6, 4), c(3, 7))
     X <- cbind(c(4, 5, 5, 4), c(6, 5, 5, 6))
     V <- matrix(1:4, 4, 1)
 
-    ok <- check_identification(eim(X = X, W = W, V = V))
+    ok <- fastei:::.check_identification(eim(X = X, W = W, V = V))
     expect_equal(ok[c("columns", "pairs", "distinguishable_pairs", "rank_M", "rank_M_L")], list(
         columns = 3L, pairs = 8L, distinguishable_pairs = 6L, rank_M = 3L, rank_M_L = 3L
     ))
@@ -195,16 +195,16 @@ test_that("check_identification computes both rank conditions", {
 
     # A constant covariate is collinear with the group effects
     constant <- eim(X = X, W = W, V = matrix(1, 4, 1))
-    expect_false(check_identification(constant)$concave)
+    expect_false(fastei:::.check_identification(constant)$concave)
     expect_warning(run_em(constant, maxiter = 2), "collinear")
 
     # Groups of the same size in every ballot box are not distinguishable
     ties <- eim(X = X, W = matrix(5, 4, 2), V = V)
-    expect_true(check_identification(ties)$concave)
-    expect_false(check_identification(ties)$identified)
+    expect_true(fastei:::.check_identification(ties)$concave)
+    expect_false(fastei:::.check_identification(ties)$identified)
     expect_warning(run_em(ties, maxiter = 2), "groups of the same size")
 
-    expect_error(check_identification(eim(X = X, W = W)), "'V' or 'T'")
+    expect_error(fastei:::.check_identification(eim(X = X, W = W)), "'V' or 'T'")
 })
 
 test_that("theta stores the coefficients of each candidate together", {

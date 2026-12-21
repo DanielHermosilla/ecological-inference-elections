@@ -65,11 +65,7 @@ The model is estimated using the same function as in the non-covariate case. A m
 result <- run_em(election)
 ```
 
-Here `run_em()` issues a warning, not shown above. The 20 covariates take only 10 different values, one per district, so different coefficients give the same probabilities. The probabilities can be used as usual, but the individual coefficients should not be interpreted. The function `check_identification()` reports this without running the model:
-
-```{r}
-check_identification(election)[c("columns", "rank_M", "identified")]
-```
+Here `run_em()` issues a warning, not shown above. The 20 covariates take only 10 different values, one per district, so different coefficients give the same probabilities. The probabilities can be used as usual, but the individual coefficients should not be interpreted.
 
 The quality of the estimated solution can be assessed by computing the mean absolute error (MAE):
 ```{r}
