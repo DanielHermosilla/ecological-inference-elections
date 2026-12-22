@@ -434,7 +434,7 @@
 #' @examples
 #' sim <- simulate_election(
 #'     num_ballots = 60, num_candidates = 3, num_groups = 2,
-#'     num_covariates = 1, num_districts = 8, seed = 1
+#'     num_covariates = 1, seed = 1
 #' )
 #' fit <- run_em(X = sim$X, W = sim$W, V = scale(sim$V), method = "mult", param_threshold = 1e-6)
 #' impact <- covariate_impact(fit)

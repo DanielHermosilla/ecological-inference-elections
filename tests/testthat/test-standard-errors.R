@@ -3,7 +3,7 @@
 simulate_V <- function(seed, B = 80L, G = 2L, C = 3L, I_b = 120L) {
     simulate_election(
         num_ballots = B, num_candidates = C, num_groups = G, ballot_voters = I_b,
-        num_covariates = 1, num_districts = 12, seed = seed
+        num_covariates = 1, seed = seed
     )
 }
 
@@ -194,7 +194,7 @@ test_that("vcov has the coordinates of theta", {
 test_that("group_agg and mvn_cdf are handled", {
     sim <- simulate_election(
         num_ballots = 40, num_candidates = 2, num_groups = 3, ballot_voters = 60,
-        num_covariates = 1, num_districts = 8, seed = 28
+        num_covariates = 1, seed = 28
     )
     fit <- suppressWarnings(run_em(sim, group_agg = c(1, 3), method = "mvn_cdf", mvncdf_samples = 500, maxiter = 30))
     se <- suppressWarnings(standard_errors(fit))

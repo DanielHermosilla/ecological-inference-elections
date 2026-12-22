@@ -1,17 +1,12 @@
 # covariate_impact(): the steps cited are those of its help page.
 
-simulate_with_T <- function(seed, B = 80L, G = 2L, C = 3L, I_b = 150L, slopes = NULL) {
-    set.seed(seed)
-    W <- t(sapply(seq_len(B), function(b) rmultinom(1, I_b, rgamma(G, 2) + 0.05)))
-    s <- matrix(rnorm(B * G), B, G)
-    alpha <- matrix(rnorm(G * (C - 1), 0, 0.5), G, C - 1)
-    gamma <- if (is.null(slopes)) array(rnorm(G * (C - 1), 0, 0.5), c(G, C - 1, 1)) else slopes
-    X <- matrix(0L, B, C)
-    for (b in seq_len(B)) for (g in seq_len(G)) {
-        eta <- c(alpha[g, ] + gamma[g, , 1] * s[b, g], 0)
-        X[b, ] <- X[b, ] + as.vector(rmultinom(1, W[b, g], exp(eta) / sum(exp(eta))))
-    }
-    list(X = X, W = W, T = array(s, c(B, G, 1L), dimnames = list(NULL, NULL, "s")))
+simulate_with_T <- function(seed, B = 80L, G = 2L, C = 3L, I_b = 150L, kappa = 0.5) {
+    sim <- simulate_election(
+        num_ballots = B, num_candidates = C, num_groups = G, ballot_voters = I_b,
+        num_group_covariates = 1, kappa = kappa, seed = seed
+    )
+    dimnames(sim$T) <- list(NULL, NULL, "s")
+    sim
 }
 
 fit_T <- function(data, ...) {
@@ -133,8 +128,8 @@ test_that("a covariate in [0, 1] that leaves the range is reported, not truncate
 })
 
 test_that("Delta recovers slopes of opposite sign", {
-    slopes <- array(c(1, -1), c(2L, 1L, 1L))
-    data <- simulate_with_T(77, B = 60L, G = 2L, C = 2L, I_b = 200L, slopes = slopes)
+    data <- simulate_with_T(78, B = 60L, G = 2L, C = 2L, I_b = 200L, kappa = 1)
+    expect_equal(sign(data$real_gamma[, 1, 1]), c(1, -1))
     impact <- suppressWarnings(covariate_impact(fit_T(data)))
     expect_gt(impact$impact[1, 1, 1], 0.05)
     expect_lt(impact$impact[2, 1, 1], -0.05)
@@ -205,7 +200,7 @@ test_that("the importance is computed from the within-group mean", {
 test_that("symmetric fits return point estimates and NA, unless vcov is given", {
     sim <- simulate_election(
         num_ballots = 40, num_candidates = 3, num_groups = 2, ballot_voters = 60,
-        num_covariates = 1, num_districts = 8, seed = 81
+        num_covariates = 1, seed = 81
     )
     joint <- suppressWarnings(run_em(sim, symmetric = TRUE, maxiter = 30))
     small <- c(v1 = 1e-3)

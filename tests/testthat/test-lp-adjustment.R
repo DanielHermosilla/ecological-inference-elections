@@ -91,7 +91,6 @@ test_that("parametric KL adjustment matches candidate totals", {
         num_groups = 2,
         ballot_voters = rep(20, 4),
         num_covariates = 2,
-        num_districts = 2,
         seed = 131
     )
 

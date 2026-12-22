@@ -45,7 +45,6 @@ sim <- simulate_election(
     num_groups = 5,
     ballot_voters = 40,
     num_covariates = 2,
-    num_districts = 2,
     seed = 42
 )
 fit <- run_em(sim, maxiter = 5)

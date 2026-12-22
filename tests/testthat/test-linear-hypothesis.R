@@ -3,7 +3,7 @@
 fit_V <- function(seed, B = 60L, C = 3L) {
     sim <- simulate_election(
         num_ballots = B, num_candidates = C, num_groups = 2, ballot_voters = 150,
-        num_covariates = 1, num_districts = 12, seed = seed
+        num_covariates = 1, seed = seed
     )
     run_em(X = sim$X, W = sim$W, V = scale(sim$V), method = "mult", param_threshold = 1e-8)
 }
@@ -61,7 +61,7 @@ test_that("invalid restrictions are rejected", {
 test_that("symmetric fits need a given variance", {
     sim <- simulate_election(
         num_ballots = 40, num_candidates = 2, num_groups = 2, ballot_voters = 60,
-        num_covariates = 1, num_districts = 8, seed = 95
+        num_covariates = 1, seed = 95
     )
     joint <- suppressWarnings(run_em(sim, symmetric = TRUE, maxiter = 30))
     expect_error(linear_hypothesis(joint, "beta[c1,v1]"), "symmetric")

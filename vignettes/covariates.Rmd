@@ -34,7 +34,7 @@ The initial probabilities depend on the parameters `alpha`, `beta` and `gamma`, 
 
 ## Simulating a parametric election
 
-An election can be simulated using the function `simulate_election()`. When employing the covariate approach, it is necessary to specify both the number of covariates (`num_covariates`) and the number of districts (`num_districts`). In practice, a district may represent a collection of ballot boxes that share the same covariate values. In the example below, we simulate an election with 500 ballot boxes, three candidates, two demographic groups, and five covariates that take one value in each of 20 districts.
+An election can be simulated using the function `simulate_election()`. The covariate approach is enabled by the number of covariates of each electoral unit (`num_covariates`, the columns of `V`), the number of covariates of each group in each electoral unit (`num_group_covariates`, the third dimension of `T`), or both. In the example below, we simulate an election with 500 ballot boxes, three candidates, two demographic groups, and five covariates of the ballot boxes.
 
 ```{r}
 library(fastei)
@@ -44,12 +44,12 @@ election <- simulate_election(
     num_candidates = 3,
     num_groups = 2,
     num_covariates = 5,
-    num_districts = 20,
+    kappa = 1,
     seed = 42
 )
 ```
 
-Note that the covariate setting must be explicitly enabled by specifying `num_covariates` and `num_districts` distinctly from zero.
+The covariates are standard normal, and the votes are generated from the model above. The argument `kappa` controls the strength of the covariates: it is the standard deviation that all of them together add to $\eta_{bgc}$, whatever their number. With `kappa = 0` they have no effect. The true coefficients are returned in `real_alpha`, `real_beta` and `real_gamma`.
 
 The results of the simulation can be inspected by printing the resulting object. The simulated election is returned as an `eim` object.
 
@@ -65,7 +65,7 @@ The model is estimated using the same function as in the non-covariate case. A m
 result <- run_em(election)
 ```
 
-Since the covariates take one value per district, there must be fewer covariates than districts. Otherwise they are collinear: different coefficients give the same probabilities, and `run_em()` warns that the probabilities can be used but the coefficients should not be interpreted.
+The covariates should not be collinear. Otherwise different coefficients give the same probabilities, and `run_em()` warns that the probabilities can be used but the coefficients should not be interpreted.
 
 The quality of the estimated solution can be assessed by computing the mean absolute error (MAE):
 ```{r}
@@ -120,35 +120,34 @@ The resulting value represents the percentage reduction in MAE achieved by incor
 
 ## Covariates with an effect per group
 
-A covariate in `V` shifts the votes of all groups in the same direction. If a covariate may affect each group differently, or if its value differs across groups, it should be included in `T`, an array with dimensions electoral units, groups and covariates. In the following example, a covariate increases the support for the first candidate in one group and decreases it in the other:
+A covariate in `V` shifts the votes of all groups in the same direction. If a covariate may affect each group differently, or if its value differs across groups, it should be included in `T`, an array with dimensions electoral units, groups and covariates. The following example simulates one covariate of this kind, which increases the support for the first candidate in one group and decreases it in the other:
 
 ```{r}
-set.seed(1)
-covariate <- rnorm(100)
-W <- cbind(rbinom(100, 200, rbeta(100, 2, 2)), 0)
-W[, 2] <- 200 - W[, 1]
-votes <- rbinom(100, W[, 1], plogis(covariate)) + rbinom(100, W[, 2], plogis(-covariate))
-X <- cbind(votes, 200 - votes)
-
-by_group <- run_em(X = X, W = W, T = array(covariate, dim = c(100, 2, 1)))
-by_group$gamma
+group_election <- simulate_election(
+    num_ballots = 200,
+    num_candidates = 2,
+    num_groups = 2,
+    num_group_covariates = 1,
+    kappa = 1,
+    seed = 78
+)
+group_election$real_gamma
 ```
 
-The two coefficients have opposite signs. When the same covariate is included in `V`, its single coefficient cannot represent both effects:
+The estimated coefficients recover both effects:
 
 ```{r}
-run_em(X = X, W = W, V = matrix(covariate))$beta
+run_em(group_election)$gamma
 ```
 
-The same covariate cannot be included in both `V` and `T`.
+A covariate in `V` has a single coefficient for each candidate, so it could not represent two effects of opposite signs. The same covariate cannot be included in both `V` and `T`.
 
 ## Standard errors
 
 `standard_errors()` computes the standard errors of the coefficients from Oakes' identity, without resampling, and those of the global probabilities $P_{gc}$ by the delta method. It needs $2d$ additional E-steps, where $d$ is the number of coefficients. The standard errors assume that the EM reached its fixed point, so the model should be fitted with a strict `param_threshold`. Without the adjustment of the conditional probabilities to the margins (`adjust_prob_cond_method = ""`), the estimates are a fixed point of the EM:
 
 ```{r}
-fit <- run_em(X = X, W = W, T = array(covariate, dim = c(100, 2, 1)),
-              param_threshold = 1e-8, adjust_prob_cond_method = "")
+fit <- run_em(group_election, param_threshold = 1e-8, adjust_prob_cond_method = "")
 se <- standard_errors(fit)
 se$gamma
 se$p_bar
@@ -173,7 +172,7 @@ pca_result <- run_em(PCA_election)
 pca_global_probability <- global_prob(pca_result$W, pca_result$prob)
 pca_global_mae <- mean(abs(pca_global_probability - real_global_probability))
 ```
-In some cases, reducing the number of covariates can lead to improved estimation accuracy. This can be evaluated by comparing the PCA-based model with the non-parametric baseline:
+The simulated covariates are independent, so two components discard part of their information, and the improvement is smaller than with the five covariates. PCA is more useful when the covariates are correlated. The result can be evaluated by comparing the PCA-based model with the non-parametric baseline:
 ```{r}
 pca_improvement <- (non_parametric_mae - pca_global_mae) /
     non_parametric_mae * 100

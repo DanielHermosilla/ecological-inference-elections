@@ -69,7 +69,6 @@ test_that("run_em symmetric uses joint by default in parametric mode", {
         num_groups = 2,
         ballot_voters = 40,
         num_covariates = 2,
-        num_districts = 2,
         seed = 141
     )
 
@@ -109,7 +108,6 @@ test_that("run_em symmetric average preserves legacy parametric inverse outputs"
         num_groups = 2,
         ballot_voters = 40,
         num_covariates = 2,
-        num_districts = 2,
         seed = 141
     )
 
@@ -148,7 +146,6 @@ test_that("run_em keeps directional coefficients for every non-joint parametric 
         num_groups = 2,
         ballot_voters = 35,
         num_covariates = 2,
-        num_districts = 2,
         seed = 142
     )
 
@@ -180,7 +177,6 @@ test_that("run_em parametric joint supports lp with adjust_prob_cond_every TRUE/
         num_groups = 2,
         ballot_voters = 35,
         num_covariates = 2,
-        num_districts = 2,
         seed = 147
     )
 
@@ -434,7 +430,6 @@ test_that("parametric joint EM project_lp warns and uses lp", {
         num_groups = 3,
         ballot_voters = rep(50, 6),
         num_covariates = 2,
-        num_districts = 2,
         seed = 149
     )
 
@@ -470,7 +465,6 @@ test_that("parametric joint EM supports kl", {
         num_groups = 3,
         ballot_voters = rep(50, 6),
         num_covariates = 2,
-        num_districts = 2,
         seed = 149
     )
 

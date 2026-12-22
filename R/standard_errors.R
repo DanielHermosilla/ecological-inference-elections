@@ -262,7 +262,7 @@
 #' @examples
 #' sim <- simulate_election(
 #'     num_ballots = 60, num_candidates = 3, num_groups = 2,
-#'     num_covariates = 1, num_districts = 5, seed = 1
+#'     num_covariates = 1, seed = 1
 #' )
 #' fit <- run_em(sim, method = "mult", param_threshold = 1e-6)
 #' se <- standard_errors(fit)

@@ -54,7 +54,6 @@ sim <- simulate_election(
     num_groups = 2,
     ballot_voters = 40,
     num_covariates = 10,
-    num_districts = 2,
     seed = 1
 )
 

@@ -144,7 +144,7 @@
 #' @examples
 #' sim <- simulate_election(
 #'     num_ballots = 60, num_candidates = 3, num_groups = 2,
-#'     num_covariates = 1, num_districts = 8, seed = 1
+#'     num_covariates = 1, seed = 1
 #' )
 #' X <- sim$X
 #' colnames(X) <- c("left", "centre", "right")

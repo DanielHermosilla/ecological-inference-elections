@@ -2,7 +2,8 @@
 #'
 #' @description
 #' This function simulates an election by creating matrices representing candidate votes `(X)` and voters' demographic group `(W)` across a specified number of ballot-boxes. It either (i) receives as input or (ii) generates a probability matrix `(prob)`, indicating how likely each demographic group is to vote for each candidate.
-#' It supports both non-parametric and parametric simulations; set `num_covariates` and `num_districts` greater than zero to generate `V`, `real_alpha`, and `real_beta`.
+#'
+#' It can also simulate an election with covariates, where the probabilities change across ballot boxes: set `num_covariates` to generate the covariates of each ballot box `(V)`, `num_group_covariates` to generate the covariates of each group in each ballot box `(T)`, or both. See **Simulating covariates**.
 #'
 #' By default, the number of voters per ballot box `(ballot_voters)` is set to a vector of 100 with
 #' length `num_ballots`. You can optionally override this by providing a custom vector.
@@ -26,14 +27,14 @@
 #'
 #' @param ballot_voters
 #'   A vector of length `num_ballots` representing the number of voters per ballot
-#'   box. Defaults to `rep(100, num_ballots)`.
+#'   box, or one number if it is the same for all. Defaults to `rep(100, num_ballots)`.
 #'
 #' @param lambda
 #' A numeric value between 0 and 1 that represents the fraction of voters that are randomly assigned to ballot-boxes. The remaining voters are assigned sequentially according to their demographic group.
 #'   - `lambda = 0`: The assignment of voters to ballot-boxes is fully sequential in terms of their demographic group. This leads to a **high heterogeneity** of the voters' groups across ballot-boxes.
 #'   - `lambda = 1`: The assignment of voters to ballot-boxes is fully random. This leads to a **low heterogeneity** of the voters' group across ballot-boxes.
 #'
-#'  Default value is set to `0.5`. See **Shuffling Mechanish** for more details.
+#'  Default value is set to `0.5`. See **Shuffling Mechanism** for more details.
 #'
 #' @param seed
 #'   If provided, overrides the current global seed. Defaults to `NULL`.
@@ -43,13 +44,16 @@
 #'
 #' @param prob
 #'   Optional. A user-supplied probability matrix of dimension `(g x c)`.
-#'   If provided, this matrix is used as the underlying voting probability distribution. If not supplied, each row is sampled from a Dirichlet distribution with each parameter set to one.
+#'   If provided, this matrix is used as the underlying voting probability distribution. If not supplied, each row is sampled from a Dirichlet distribution with each parameter set to one. It cannot be used with covariates, whose probabilities come from the coefficients.
 #'
 #' @param num_covariates
-#'   Optional. Number of covariates (`a`) used to build the parametric covariates matrix `V`.
+#'   Optional. Number of covariates of each ballot box, the columns of `V`. Each one has the same effect on all the groups. Defaults to `0`.
 #'
-#' @param num_districts
-#'   Number of districts used to assign ballot boxes, when `num_covariates` isn't zero.
+#' @param num_group_covariates
+#'   Optional. Number of covariates of each group in each ballot box, the third dimension of `T`. Each one has a different effect for each group. Defaults to `0`.
+#'
+#' @param kappa
+#'   A non-negative number with the strength of the covariates: the standard deviation that all of them together add to the linear predictor. With `kappa = 0` they have no effect. Only used with covariates. Defaults to `0.5`.
 #'
 #' @section Shuffling Mechanism:
 #' Without loss of generality, consider an order relation of groups and ballot-boxes. The shuffling step is controlled by the `lambda` parameter and operates as follows:
@@ -65,22 +69,32 @@
 #'
 #' Using a high level of `lambda` (greater than 0.7) is not recommended, as this could make identification of the voting probabilities difficult. This is because higher values of lambda induce similar ballot-boxes in terms of voters' group.
 #'
-#' @return An eim object. For the non-parametric case it contains:
+#' @section Simulating covariates:
+#' With covariates, the votes follow the model of [run_em]. The probability that a voter of group \eqn{g} in ballot box \eqn{b} votes for candidate \eqn{c} is proportional to \eqn{\exp(\eta_{bgc})}, with
+#' \deqn{\eta_{bgc}=\alpha_{gc}+\sum_{a}\beta_{ca}v_{ba}+\sum_{a}\gamma_{gca}t_{bga}}
+#' and \eqn{\eta_{bgC}=0} for the last candidate. Each part is drawn independently:
+#'
+#' - The covariates \eqn{v_{ba}} and \eqn{t_{bga}} are standard normal, with one value per ballot box and per group in each ballot box, respectively.
+#' - The intercepts \eqn{\alpha_{gc}} are standard normal.
+#' - The effects \eqn{\beta_{ca}} and \eqn{\gamma_{gca}} are normal with mean zero and variance \eqn{\kappa^2/A}, where \eqn{A} is `num_covariates + num_group_covariates`. The covariates then add a variance close to \eqn{\kappa^2} to \eqn{\eta_{bgc}} whatever their number, so `kappa` measures how strong they are and \eqn{A} how many share that strength.
+#'
+#' The coefficients are drawn first. With the same `seed` and number of groups, candidates and covariates, changing `kappa` rescales the same effects, and changing the ballot boxes keeps the coefficients.
+#'
+#' @return An eim object. Without covariates it contains:
 #' \describe{
 #'   \item{\code{X}}{A \code{(b x c)} matrix with candidates' votes for each ballot box.}
 #'   \item{\code{W}}{A \code{(b x g)} matrix with voters' groups for each ballot-box.}
 #'   \item{\code{real_prob}}{A \code{(g x c)} matrix with the probability that a voter from each group votes for each candidate. If prob is provided, it would equal such probability.}
-#' 	 \item{\code{outcome}}{A \code{(b x g x c)} array with the number of votes for each candidate in each ballot box, broken down by group.}
+#'   \item{\code{outcome}}{A \code{(g x c x b)} array with the number of votes for each candidate in each ballot box, broken down by group.}
 #' }
 #'
-#' When `num_attributes` and `num_districts` are not zero, it returns:
+#' With covariates, `real_prob` is instead a \code{(g x c x b)} array with the probabilities of each ballot box, and the object also contains:
 #' \describe{
-#'   \item{\code{X}}{A \code{(b x c)} matrix with candidates' votes for each ballot box.}
-#'   \item{\code{W}}{A \code{(b x g)} matrix with voters' groups for each ballot-box.}
-#'   \item{\code{V}}{A \code{(b x a)} matrix with ballot-box attributes.}
-#'   \item{\code{real_prob}}{A \code{(g x c x b)} array with ballot-box probabilities.}
-#'   \item{\code{real_alpha}}{A \code{(g x (c-1))} matrix of true group parameters.}
-#'   \item{\code{real_beta}}{A \code{((c-1) x a)} matrix of true attribute parameters.}
+#'   \item{\code{V}}{A \code{(b x a)} matrix with the covariates of each ballot box, if `num_covariates` is not zero.}
+#'   \item{\code{T}}{A \code{(b x g x a)} array with the covariates of each group in each ballot box, if `num_group_covariates` is not zero.}
+#'   \item{\code{real_alpha}}{A \code{(g x (c-1))} matrix with the true intercepts.}
+#'   \item{\code{real_beta}}{A \code{((c-1) x a)} matrix with the true effects of `V`, if it was generated.}
+#'   \item{\code{real_gamma}}{A \code{(g x (c-1) x a)} array with the true effects of `T`, if it was generated.}
 #' }
 #'
 #' @references
@@ -129,6 +143,22 @@
 #'
 #' result4$real_prob == custom_prob
 #' # The attribute of the output real_prob matches the input custom_prob.
+#'
+#' # Example 5: Two covariates of the ballot boxes and one of the groups in each ballot box
+#' result5 <- simulate_election(
+#'     num_ballots = 200,
+#'     num_candidates = 3,
+#'     num_groups = 2,
+#'     num_covariates = 2,
+#'     num_group_covariates = 1,
+#'     kappa = 1,
+#'     seed = 42
+#' )
+#' dim(result5$V)
+#' dim(result5$T)
+#' result5$real_gamma
+#' fit <- run_em(result5) # Uses V and T
+#' fit$gamma
 #' @export
 simulate_election <- function(num_ballots,
                               num_candidates,
@@ -139,31 +169,17 @@ simulate_election <- function(num_ballots,
                               group_proportions = rep(1 / num_groups, num_groups),
                               prob = NULL,
                               num_covariates = 0,
-                              num_districts = 0) {
+                              num_group_covariates = 0,
+                              kappa = 0.5) {
     # If user provides a seed, override the current global seed
     if (!is.null(seed)) {
         set.seed(seed)
     }
 
-    # If the user gives num_covariates and num_districts > 0, set parametric to TRUE
-    parametric <- ifelse(num_covariates > 0 && num_districts > 0, TRUE, FALSE)
-    if (num_covariates > 0 && num_districts == 0 || num_districts > 0 && num_covariates == 0) {
-        stop("`num_covariates` and `num_districts` must both be greater than 0 to enable parametric mode.")
+    if (!(length(ballot_voters) %in% c(1L, num_ballots))) {
+        stop("`ballot_voters` must be one number or a vector of length `num_ballots`.")
     }
-
-    if (parametric) {
-        if (length(ballot_voters) != 1 && length(ballot_voters) != num_ballots) {
-            stop("`ballot_voters` must be length 1 or length `num_ballots` in parametric mode.")
-        }
-        if (length(ballot_voters) == num_ballots && length(unique(ballot_voters)) != 1) {
-            stop("`ballot_voters` must be constant across ballot boxes in parametric mode.")
-        }
-    } else {
-        # Validate length of ballot_voters
-        if (length(ballot_voters) != num_ballots) {
-            stop("`ballot_voters` must be a vector of length `num_ballots`.")
-        }
-    }
+    ballot_voters <- rep_len(ballot_voters, num_ballots)
 
     # Validate group proportions
     if (length(group_proportions) != num_groups) {
@@ -177,118 +193,118 @@ simulate_election <- function(num_ballots,
         stop("Lambda must be a decimal between 0 and 1.")
     }
 
-    if (parametric) {
+    for (count in list(num_covariates, num_group_covariates)) {
+        if (!is.numeric(count) || length(count) != 1L || !is.finite(count) || count < 0 || count != round(count)) {
+            stop("`num_covariates` and `num_group_covariates` must be non-negative integers.")
+        }
+    }
+    has_covariates <- num_covariates + num_group_covariates > 0
+    if (has_covariates) {
+        if (!is.numeric(kappa) || length(kappa) != 1L || !is.finite(kappa) || kappa < 0) {
+            stop("`kappa` must be a non-negative number.")
+        }
         if (!is.null(prob)) {
-            warning("simulate_election: 'prob' is ignored in parametric mode.")
+            warning("simulate_election: 'prob' is ignored when there are covariates.")
         }
-        num_voters <- ballot_voters[1]
-
-        beta <- matrix(
-            rnorm((num_candidates - 1) * num_covariates),
-            nrow = num_candidates - 1,
-            ncol = num_covariates
-        )
-        alpha <- matrix(
-            rnorm(num_groups * (num_candidates - 1)),
-            nrow = num_groups,
-            ncol = num_candidates - 1
-        )
-
-        random_one_in_each_row <- function(n, m) {
-            mat <- matrix(0L, nrow = n, ncol = m)
-            idx <- sample.int(m, n, replace = TRUE)
-            mat[cbind(seq_len(n), idx)] <- 1L
-            d <- min(n, m)
-            mat[seq_len(d), seq_len(d)] <- diag(1L, d)
-            mat
-        }
-
-        e_bd <- random_one_in_each_row(num_ballots, num_districts)
-
-        v_da <- matrix(
-            runif(num_districts * num_covariates, min = 0, max = 1),
-            nrow = num_districts,
-            ncol = num_covariates
-        )
-        v_ba <- e_bd %*% v_da
-
-        p_dgc <- array(0, dim = c(num_districts, num_groups, num_candidates))
-        for (d in seq_len(num_districts)) {
-            for (g in seq_len(num_groups)) {
-                u <- beta %*% v_da[d, ] + alpha[g, ]
-                u <- c(u, 0)
-                p_dgc[d, g, ] <- exp(u) / sum(exp(u))
-            }
-        }
-
-        W <- matrix(0L, nrow = num_ballots, ncol = num_groups)
-        X <- matrix(0L, nrow = num_ballots, ncol = num_candidates)
-
-        for (d in seq_len(num_districts)) {
-            boxes <- which(e_bd[, d] == 1L)
-            B_d <- length(boxes)
-            I_d <- num_voters * B_d
-
-            base_counts <- floor(I_d * group_proportions)
-            remainder <- I_d - sum(base_counts)
-            if (remainder > 0) {
-                fractional_parts <- I_d * group_proportions - base_counts
-                indices <- order(fractional_parts, decreasing = TRUE)
-                base_counts[indices[seq_len(remainder)]] <- base_counts[indices[seq_len(remainder)]] + 1
-            }
-
-            omega0 <- rep(seq_len(num_groups), times = base_counts)
-            if (length(omega0) > I_d) {
-                omega0 <- omega0[seq_len(I_d)]
-            }
-            if (length(omega0) < I_d) {
-                omega0 <- c(
-                    omega0,
-                    sample(seq_len(num_groups), I_d - length(omega0), replace = TRUE)
-                )
-            }
-            omega <- omega0
-
-            n_mix <- round(lambda * I_d)
-            if (n_mix > 0) {
-                idx <- sample.int(I_d, n_mix)
-                vals_to_mix <- omega0[idx]
-                omega[idx] <- sample(vals_to_mix, length(vals_to_mix))
-            }
-
-            for (j in seq_along(boxes)) {
-                b <- boxes[j]
-                start <- (j - 1) * num_voters + 1
-                end <- j * num_voters
-                G_b <- omega[start:end]
-                votes_b <- vapply(G_b, function(g) {
-                    sample.int(num_candidates, 1, prob = p_dgc[d, g, ])
-                }, integer(1))
-                W[b, ] <- tabulate(G_b, nbins = num_groups)
-                X[b, ] <- tabulate(votes_b, nbins = num_candidates)
-            }
-        }
-
-        real_prob <- array(0, dim = c(num_groups, num_candidates, num_ballots))
-        for (b in seq_len(num_ballots)) {
-            d <- which(e_bd[b, ] == 1L)
-            real_prob[, , b] <- p_dgc[d, , ]
-        }
-
-        toReturn <- list(
-            W = W,
-            X = X,
-            V = v_ba,
-            real_prob = real_prob,
-            real_alpha = alpha,
-            real_beta = beta
-        )
-
-        class(toReturn) <- "eim"
-        return(toReturn)
+        # Drawn before anything else, so the coefficients do not depend on the ballot boxes
+        coefficients <- .simulate_coefficients(num_groups, num_candidates, num_covariates, num_group_covariates, kappa)
     }
 
-    # Build W (b x g), the distribution of groups in each ballot box
+    W <- .simulate_groups(ballot_voters, group_proportions, lambda)
+
+    if (has_covariates) {
+        V <- matrix(rnorm(num_ballots * num_covariates), num_ballots, num_covariates)
+        T <- array(
+            rnorm(num_ballots * num_groups * num_group_covariates),
+            c(num_ballots, num_groups, num_group_covariates)
+        )
+        # From (b x g x c) to (g x c x b)
+        p <- aperm(.impact_softmax(.impact_eta(coefficients, V, T)), c(2L, 3L, 1L))
+    } else if (!is.null(prob)) {
+        # Validate dimension
+        if (!all(dim(prob) == c(num_groups, num_candidates))) {
+            stop("`prob` must be a matrix with dimensions (num_groups x num_candidates).")
+        }
+        p <- prob
+    } else {
+        # Sample each row from Dirichlet(alpha=1)
+        p <- matrix(0, nrow = num_groups, ncol = num_candidates)
+        for (g_idx in seq_len(num_groups)) {
+            x <- rgamma(num_candidates, shape = 1)
+            p[g_idx, ] <- x / sum(x)
+        }
+    }
+
+    # Build X (b x c) by aggregating multinomial draws per group
+    z_bgc <- array(
+        0L,
+        dim = c(num_groups, num_candidates, num_ballots),
+        dimnames = list(
+            group = seq_len(num_groups),
+            candidate = seq_len(num_candidates),
+            `ballot box` = seq_len(num_ballots)
+        )
+    )
+    X <- matrix(0, nrow = num_ballots, ncol = num_candidates)
+    for (b_idx in seq_len(num_ballots)) {
+        for (g_idx in seq_len(num_groups)) {
+            w_bg <- W[b_idx, g_idx]
+            if (w_bg > 0) {
+                p_bg <- if (has_covariates) p[g_idx, , b_idx] else p[g_idx, ]
+                z_draw <- rmultinom(1, size = w_bg, prob = p_bg)
+                z_bgc[g_idx, , b_idx] <- as.integer(z_draw)
+                # Acumulate in X
+                X[b_idx, ] <- X[b_idx, ] + z_draw
+            }
+        }
+    }
+
+    toReturn <- list(
+        W = W,
+        X = X,
+        real_prob = p,
+        outcome = z_bgc
+    )
+    if (has_covariates) {
+        toReturn$real_alpha <- coefficients$alpha
+    }
+    if (num_covariates > 0) {
+        toReturn$V <- V
+        toReturn$real_beta <- coefficients$beta
+    }
+    if (num_group_covariates > 0) {
+        toReturn[["T"]] <- T
+        toReturn$real_gamma <- coefficients$gamma
+    }
+
+    # Return it as an eim object
+    class(toReturn) <- "eim"
+
+    return(toReturn)
+}
+
+#' Coefficients of a simulated election with covariates: alpha (g x (c-1)), beta ((c-1) x a) and gamma (g x (c-1) x a).
+#' @noRd
+.simulate_coefficients <- function(num_groups, num_candidates, num_covariates, num_group_covariates, kappa) {
+    Cm1 <- num_candidates - 1
+    alpha <- matrix(rnorm(num_groups * Cm1), num_groups, Cm1)
+    # The covariates add a variance of kappa^2 to the linear predictor, whatever their number
+    scale <- kappa / sqrt(num_covariates + num_group_covariates)
+    list(
+        alpha = alpha,
+        beta = scale * matrix(rnorm(Cm1 * num_covariates), Cm1, num_covariates),
+        gamma = scale * array(
+            rnorm(num_groups * Cm1 * num_group_covariates),
+            c(num_groups, Cm1, num_group_covariates)
+        )
+    )
+}
+
+#' Voters of each group in each ballot box, W (b x g). See the shuffling mechanism of simulate_election().
+#' @noRd
+.simulate_groups <- function(ballot_voters, group_proportions, lambda) {
+    num_ballots <- length(ballot_voters)
+    num_groups <- length(group_proportions)
     W <- matrix(0, nrow = num_ballots, ncol = num_groups)
 
     # Get the total amount of voters
@@ -334,61 +350,5 @@ simulate_election <- function(num_ballots,
         counts_bg <- tabulate(sub_omega, nbins = num_groups)
         W[b_idx, ] <- counts_bg
     }
-
-    # Build the probality matrix (g x c)
-    # 1) If 'prob' is provided, use it directly
-    # 2) Otherwise, sample each row from a Dirichlet with alpha=1
-    if (!is.null(prob)) {
-        # Validate dimension
-        if (!all(dim(prob) == c(num_groups, num_candidates))) {
-            stop("`prob` must be a matrix with dimensions (num_groups x num_candidates).")
-        }
-        p <- prob
-    } else {
-        # Sample from Dirichlet(alpha=1)
-        rdirichlet_1c <- function() {
-            x <- rgamma(num_candidates, shape = 1)
-            x / sum(x)
-        }
-        p <- matrix(0, nrow = num_groups, ncol = num_candidates)
-        for (g_idx in seq_len(num_groups)) {
-            p[g_idx, ] <- rdirichlet_1c()
-        }
-    }
-
-    # Build X (b x c) by aggregating multinomial draws per group
-    z_bgc <- array(
-        0L,
-        dim = c(num_groups, num_candidates, num_ballots),
-        dimnames = list(
-            group = seq_len(num_groups),
-            candidate = seq_len(num_candidates),
-            `ballot box` = seq_len(num_ballots)
-        )
-    )
-    X <- matrix(0, nrow = num_ballots, ncol = num_candidates)
-    for (b_idx in seq_len(num_ballots)) {
-        for (g_idx in seq_len(num_groups)) {
-            w_bg <- W[b_idx, g_idx]
-            if (w_bg > 0) {
-                # Draw from Multinomial(w_bg, p[g_idx, ])
-                z_draw <- rmultinom(1, size = w_bg, prob = p[g_idx, ])
-                z_bgc[g_idx, , b_idx] <- as.integer(z_draw)
-                # Acumulate in X
-                X[b_idx, ] <- X[b_idx, ] + z_draw
-            }
-        }
-    }
-
-    toReturn <- list(
-        W = W,
-        X = X,
-        real_prob = p,
-        outcome = z_bgc
-    )
-
-    # Return it as an eim object
-    class(toReturn) <- "eim"
-
-    return(toReturn)
+    W
 }

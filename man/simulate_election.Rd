@@ -14,7 +14,8 @@ simulate_election(
   group_proportions = rep(1/num_groups, num_groups),
   prob = NULL,
   num_covariates = 0,
-  num_districts = 0
+  num_group_covariates = 0,
+  kappa = 0.5
 )
 }
 \arguments{
@@ -25,7 +26,7 @@ simulate_election(
 \item{num_groups}{Number of demographic groups (\code{g}).}
 
 \item{ballot_voters}{A vector of length \code{num_ballots} representing the number of voters per ballot
-box. Defaults to \code{rep(100, num_ballots)}.}
+box, or one number if it is the same for all. Defaults to \code{rep(100, num_ballots)}.}
 
 \item{lambda}{A numeric value between 0 and 1 that represents the fraction of voters that are randomly assigned to ballot-boxes. The remaining voters are assigned sequentially according to their demographic group.
 \itemize{
@@ -33,41 +34,43 @@ box. Defaults to \code{rep(100, num_ballots)}.}
 \item \code{lambda = 1}: The assignment of voters to ballot-boxes is fully random. This leads to a \strong{low heterogeneity} of the voters' group across ballot-boxes.
 }
 
-Default value is set to \code{0.5}. See \strong{Shuffling Mechanish} for more details.}
+Default value is set to \code{0.5}. See \strong{Shuffling Mechanism} for more details.}
 
 \item{seed}{If provided, overrides the current global seed. Defaults to \code{NULL}.}
 
 \item{group_proportions}{Optional. A vector of length \code{num_groups} that indicates the fraction of voters that belong to each group. Default is that all groups are of the same size.}
 
 \item{prob}{Optional. A user-supplied probability matrix of dimension \verb{(g x c)}.
-If provided, this matrix is used as the underlying voting probability distribution. If not supplied, each row is sampled from a Dirichlet distribution with each parameter set to one.}
+If provided, this matrix is used as the underlying voting probability distribution. If not supplied, each row is sampled from a Dirichlet distribution with each parameter set to one. It cannot be used with covariates, whose probabilities come from the coefficients.}
 
-\item{num_covariates}{Optional. Number of covariates (\code{a}) used to build the parametric covariates matrix \code{V}.}
+\item{num_covariates}{Optional. Number of covariates of each ballot box, the columns of \code{V}. Each one has the same effect on all the groups. Defaults to \code{0}.}
 
-\item{num_districts}{Number of districts used to assign ballot boxes, when \code{num_covariates} isn't zero.}
+\item{num_group_covariates}{Optional. Number of covariates of each group in each ballot box, the third dimension of \code{T}. Each one has a different effect for each group. Defaults to \code{0}.}
+
+\item{kappa}{A non-negative number with the strength of the covariates: the standard deviation that all of them together add to the linear predictor. With \code{kappa = 0} they have no effect. Only used with covariates. Defaults to \code{0.5}.}
 }
 \value{
-An eim object. For the non-parametric case it contains:
+An eim object. Without covariates it contains:
 \describe{
 \item{\code{X}}{A \code{(b x c)} matrix with candidates' votes for each ballot box.}
 \item{\code{W}}{A \code{(b x g)} matrix with voters' groups for each ballot-box.}
 \item{\code{real_prob}}{A \code{(g x c)} matrix with the probability that a voter from each group votes for each candidate. If prob is provided, it would equal such probability.}
-\item{\code{outcome}}{A \code{(b x g x c)} array with the number of votes for each candidate in each ballot box, broken down by group.}
+\item{\code{outcome}}{A \code{(g x c x b)} array with the number of votes for each candidate in each ballot box, broken down by group.}
 }
 
-When \code{num_attributes} and \code{num_districts} are not zero, it returns:
+With covariates, \code{real_prob} is instead a \code{(g x c x b)} array with the probabilities of each ballot box, and the object also contains:
 \describe{
-\item{\code{X}}{A \code{(b x c)} matrix with candidates' votes for each ballot box.}
-\item{\code{W}}{A \code{(b x g)} matrix with voters' groups for each ballot-box.}
-\item{\code{V}}{A \code{(b x a)} matrix with ballot-box attributes.}
-\item{\code{real_prob}}{A \code{(g x c x b)} array with ballot-box probabilities.}
-\item{\code{real_alpha}}{A \code{(g x (c-1))} matrix of true group parameters.}
-\item{\code{real_beta}}{A \code{((c-1) x a)} matrix of true attribute parameters.}
+\item{\code{V}}{A \code{(b x a)} matrix with the covariates of each ballot box, if \code{num_covariates} is not zero.}
+\item{\code{T}}{A \code{(b x g x a)} array with the covariates of each group in each ballot box, if \code{num_group_covariates} is not zero.}
+\item{\code{real_alpha}}{A \code{(g x (c-1))} matrix with the true intercepts.}
+\item{\code{real_beta}}{A \code{((c-1) x a)} matrix with the true effects of \code{V}, if it was generated.}
+\item{\code{real_gamma}}{A \code{(g x (c-1) x a)} array with the true effects of \code{T}, if it was generated.}
 }
 }
 \description{
 This function simulates an election by creating matrices representing candidate votes \code{(X)} and voters' demographic group \code{(W)} across a specified number of ballot-boxes. It either (i) receives as input or (ii) generates a probability matrix \code{(prob)}, indicating how likely each demographic group is to vote for each candidate.
-It supports both non-parametric and parametric simulations; set \code{num_covariates} and \code{num_districts} greater than zero to generate \code{V}, \code{real_alpha}, and \code{real_beta}.
+
+It can also simulate an election with covariates, where the probabilities change across ballot boxes: set \code{num_covariates} to generate the covariates of each ballot box \code{(V)}, \code{num_group_covariates} to generate the covariates of each group in each ballot box \code{(T)}, or both. See \strong{Simulating covariates}.
 
 By default, the number of voters per ballot box \code{(ballot_voters)} is set to a vector of 100 with
 length \code{num_ballots}. You can optionally override this by providing a custom vector.
@@ -95,6 +98,20 @@ group. More specifically, the first ballot-boxes receive voters from the first g
 }
 
 Using a high level of \code{lambda} (greater than 0.7) is not recommended, as this could make identification of the voting probabilities difficult. This is because higher values of lambda induce similar ballot-boxes in terms of voters' group.
+}
+
+\section{Simulating covariates}{
+
+With covariates, the votes follow the model of \link{run_em}. The probability that a voter of group \eqn{g} in ballot box \eqn{b} votes for candidate \eqn{c} is proportional to \eqn{\exp(\eta_{bgc})}, with
+\deqn{\eta_{bgc}=\alpha_{gc}+\sum_{a}\beta_{ca}v_{ba}+\sum_{a}\gamma_{gca}t_{bga}}
+and \eqn{\eta_{bgC}=0} for the last candidate. Each part is drawn independently:
+\itemize{
+\item The covariates \eqn{v_{ba}} and \eqn{t_{bga}} are standard normal, with one value per ballot box and per group in each ballot box, respectively.
+\item The intercepts \eqn{\alpha_{gc}} are standard normal.
+\item The effects \eqn{\beta_{ca}} and \eqn{\gamma_{gca}} are normal with mean zero and variance \eqn{\kappa^2/A}, where \eqn{A} is \code{num_covariates + num_group_covariates}. The covariates then add a variance close to \eqn{\kappa^2} to \eqn{\eta_{bgc}} whatever their number, so \code{kappa} measures how strong they are and \eqn{A} how many share that strength.
+}
+
+The coefficients are drawn first. With the same \code{seed} and number of groups, candidates and covariates, changing \code{kappa} rescales the same effects, and changing the ballot boxes keeps the coefficients.
 }
 
 \examples{
@@ -140,7 +157,23 @@ result4 <- simulate_election(
 
 result4$real_prob == custom_prob
 # The attribute of the output real_prob matches the input custom_prob.
+
+# Example 5: Two covariates of the ballot boxes and one of the groups in each ballot box
+result5 <- simulate_election(
+    num_ballots = 200,
+    num_candidates = 3,
+    num_groups = 2,
+    num_covariates = 2,
+    num_group_covariates = 1,
+    kappa = 1,
+    seed = 42
+)
+dim(result5$V)
+dim(result5$T)
+result5$real_gamma
+fit <- run_em(result5) # Uses V and T
+fit$gamma
 }
 \references{
-The algorithm is fully explained in \href{https://link.springer.com/article/10.1007/s11222-026-10946-1}{Ubilla Pavez, P., Hermosilla, D. and Thraves, C. (2026): \emph{"An accurate, fast, and scalable ecological inference algorithm for the R×C case"}. Statistics and Computing, 36, Article 195.}
+The algorithm is fully explained in \href{https://link.springer.com/article/10.1007/s11222-026-10946-1}{Ubilla Pavez, P., Hermosilla, D. and Thraves, C. (2026): \emph{"An accurate, fast, and scalable ecological inference algorithm for the R×C case"}. Statistics and Computing, 36, Article 195.}.
 }

@@ -48,7 +48,6 @@ test_that("save_eim writes CSV for parametric probabilities", {
         num_groups = 2,
         ballot_voters = 20,
         num_covariates = 2,
-        num_districts = 2,
         seed = 201
     )
 

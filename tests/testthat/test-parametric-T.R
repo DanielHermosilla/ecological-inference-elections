@@ -2,12 +2,11 @@
 
 simulate_with_T <- function(B = 40L, G = 3L, C = 3L, At = 1L, seed = 1) {
     sim <- simulate_election(
-        num_ballots = B, num_candidates = C, num_groups = G, ballot_voters = rep(60, B),
-        num_covariates = 1, num_districts = 8, seed = seed
+        num_ballots = B, num_candidates = C, num_groups = G, ballot_voters = 60,
+        num_covariates = 1, num_group_covariates = At, seed = seed
     )
-    set.seed(seed + 100)
-    T <- array(rnorm(B * G * At), c(B, G, At), dimnames = list(NULL, NULL, paste0("t", seq_len(At))))
-    list(X = sim$X, W = sim$W, V = sim$V, T = T)
+    dimnames(sim$T) <- list(NULL, NULL, paste0("t", seq_len(At)))
+    sim
 }
 
 softmax <- function(eta) {

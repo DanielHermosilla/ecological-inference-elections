@@ -291,7 +291,7 @@ eim_sim2
 eim_sim2$real_prob
 ```
 
-There is a parameter, lambda, that controls for the heterogeneity of voters' groups across ballot boxes. A value of lambda = 0 indicates that voters are all randomly assigned in ballot boxes; in contrast to lambda = 1, in which case voters are assigned in ballot boxes according to their demographic group. This is explained in detail in the documentation in `simulate_election()`.
+There is a parameter, lambda, that controls for the heterogeneity of voters' groups across ballot boxes. A value of lambda = 1 indicates that voters are all randomly assigned to ballot boxes; in contrast to lambda = 0, in which case voters are assigned to ballot boxes according to their demographic group. This is explained in detail in the documentation in `simulate_election()`.
 
 ```{r}
 eim_sim3 <- simulate_election(
@@ -310,7 +310,7 @@ Having the following estimated probabilities:
 run_em(eim_sim3)$prob
 ```
 
-On the other side, it is possible to simulate an heterogeneous sample
+On the other hand, with a high lambda the ballot boxes have a similar composition:
 ```{r}
 eim_sim4 <- simulate_election(
     num_ballots = 20, num_groups = 4, num_candidates = 2, seed = 42,

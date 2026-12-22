@@ -5,7 +5,6 @@ test_that("parametric bootstrap returns alpha and beta deviations", {
         num_groups = 2,
         ballot_voters = 40,
         num_covariates = 2,
-        num_districts = 2,
         seed = 160
     )
 
@@ -39,7 +38,6 @@ test_that("parametric bootstrap starts every replicate at alpha_init and beta_in
         num_groups = 4,
         ballot_voters = rep(40, 12),
         num_covariates = 2,
-        num_districts = 4,
         seed = 162
     )
     deviations <- function(...) {
@@ -70,7 +68,6 @@ test_that("parametric bootstrap runs the joint symmetric EM in each replicate", 
         num_groups = 2,
         ballot_voters = rep(40, 8),
         num_covariates = 2,
-        num_districts = 2,
         seed = 161
     )
 
@@ -113,7 +110,6 @@ test_that("non-joint parametric bootstrap returns deviations for both directions
         num_groups = 2,
         ballot_voters = rep(40, 7),
         num_covariates = 2,
-        num_districts = 2,
         seed = 163
     )
 
@@ -151,7 +147,6 @@ test_that("parametric bootstrap supports the mvn_pdf and mvn_cdf E-steps", {
         num_groups = 2,
         ballot_voters = 40,
         num_covariates = 2,
-        num_districts = 2,
         seed = 160
     )
 
@@ -184,7 +179,6 @@ test_that("non-joint parametric bootstrap with mvn E-steps returns deviations fo
         num_groups = 2,
         ballot_voters = rep(40, 7),
         num_covariates = 2,
-        num_districts = 2,
         seed = 163
     )
 
@@ -225,7 +219,6 @@ test_that("parametric symmetric bootstrap supports the exact E-step", {
         num_groups = 2,
         ballot_voters = rep(8, 4),
         num_covariates = 1,
-        num_districts = 2,
         seed = 162
     )
 

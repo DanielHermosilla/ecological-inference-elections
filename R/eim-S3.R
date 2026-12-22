@@ -3,7 +3,7 @@
 #' @return Doesn't return anything. Yields messages on the console.
 #'
 #' @examples
-#' simulations <- simulate_elections(
+#' simulations <- simulate_election(
 #'     num_ballots = 20,
 #'     num_candidates = 5,
 #'     num_groups = 3,
@@ -131,7 +131,7 @@ print.eim <- function(x, ...) {
 #'
 #' @examples
 #'
-#' simulations <- simulate_elections(
+#' simulations <- simulate_election(
 #'     num_ballots = 5,
 #'     num_candidates = 3,
 #'     num_groups = 2,
@@ -228,7 +228,6 @@ summary.eim <- function(object, ...) {
 #'     num_groups = 5,
 #'     ballot_voters = 40,
 #'     num_covariates = 2,
-#'     num_districts = 2,
 #'     seed = 42
 #' )
 #' fit <- run_em(sim, maxiter = 5)

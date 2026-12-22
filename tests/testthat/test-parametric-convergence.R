@@ -1,7 +1,7 @@
 parametric_sim <- function() {
     simulate_election(
         num_ballots = 40, num_candidates = 3, num_groups = 2, ballot_voters = 60,
-        num_covariates = 1, num_districts = 8, seed = 301
+        num_covariates = 1, seed = 301
     )
 }
 
@@ -35,7 +35,7 @@ test_that("the parametric EM stops at param_threshold on the global probabilitie
 test_that("the final M-step maximizes the expected log-likelihood of the returned q", {
     sim <- simulate_election(
         num_ballots = 40, num_candidates = 2, num_groups = 2, ballot_voters = 60,
-        num_covariates = 1, num_districts = 8, seed = 302
+        num_covariates = 1, seed = 302
     )
     fit <- run_em(X = sim$X, W = sim$W, V = sim$V, adjust_prob_cond_method = "")
     expect_equal(fit$status, 0L)

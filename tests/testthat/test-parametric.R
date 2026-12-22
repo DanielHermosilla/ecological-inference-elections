@@ -5,7 +5,6 @@ test_that("simulate_election returns parametric data", {
         num_groups = 2,
         ballot_voters = 50,
         num_covariates = 2,
-        num_districts = 2,
         seed = 200
     )
 
@@ -25,7 +24,6 @@ test_that("run_em works in parametric mode", {
         num_groups = 2,
         ballot_voters = 40,
         num_covariates = 2,
-        num_districts = 2,
         seed = 201
     )
 
@@ -54,7 +52,6 @@ test_that("bootstrap works in parametric mode", {
         num_groups = 2,
         ballot_voters = 40,
         num_covariates = 2,
-        num_districts = 2,
         seed = 202
     )
 
@@ -84,7 +81,6 @@ test_that("parametric run_em supports mvn methods", {
         num_groups = 2,
         ballot_voters = rep(30, 6),
         num_covariates = 2,
-        num_districts = 2,
         seed = 203
     )
 
@@ -132,7 +128,6 @@ test_that("parametric run_em supports the exact E-step", {
         num_groups = 2,
         ballot_voters = rep(8, 4),
         num_covariates = 1,
-        num_districts = 2,
         seed = 204
     )
 
@@ -176,7 +171,6 @@ test_that("joint parametric EM supports mvn and exact E-steps", {
         num_groups = 2,
         ballot_voters = rep(8, 4),
         num_covariates = 1,
-        num_districts = 2,
         seed = 205
     )
 
