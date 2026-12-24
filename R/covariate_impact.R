@@ -354,7 +354,7 @@
 #' |---|---|---|---|
 #' | 1 | `V` | \eqn{v_{ba}} | \eqn{\beta_{ca}} |
 #' | 2 | `T`, varying across groups | \eqn{t_{bga}} | \eqn{\gamma_{gca}} |
-#' | 3 | `T`, with \eqn{t_{bga} = v_{ba}} for every \eqn{g} | \eqn{v_{ba}} | \eqn{\gamma_{gca}} |
+#' | 3 | `V_by_group`, or `T` with \eqn{t_{bga} = v_{ba}} for every \eqn{g} | \eqn{v_{ba}} | \eqn{\gamma_{gca}} |
 #'
 #' The function uses \eqn{\hat\theta} in the forward direction and \eqn{p_{bgc}}, never \eqn{q_{bgc}}. Since
 #' \eqn{\sum_g w_{bg} q_{bgc} = x_{bc}}, \eqn{q} is tied to the observed votes and does not respond to a counterfactual.

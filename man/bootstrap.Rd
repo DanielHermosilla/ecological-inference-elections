@@ -18,6 +18,7 @@ bootstrap(
   symmetric = FALSE,
   symmetric_weight_method = "joint",
   T = NULL,
+  V_by_group = NULL,
   ...
 )
 }
@@ -46,6 +47,8 @@ EM algorithm.}
 \item{symmetric_weight_method}{Character string indicating the symmetric combination method. Parametric bootstrap supports \code{"joint"}, \code{"average"}, \code{"delta_ll"}, and \code{"mae_inverse"}; non-parametric symmetric bootstrap supports only \code{"joint"}.}
 
 \item{T}{Optional \verb{(b x g x a)} array with the attributes of each group in each ballot box. Each one has a different effect for each group. This is only used for parametric models.}
+
+\item{V_by_group}{Optional selection of the columns of \code{V} that have a different effect for each group, instead of a common one: their names, their numbers, or \code{TRUE} for all of them. They are moved from \code{V} to \code{T}, with the same value for every group.}
 
 \item{...}{Additional arguments passed to the \link{run_em} function that will execute the EM algorithm.}
 }

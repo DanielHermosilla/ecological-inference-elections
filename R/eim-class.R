@@ -16,6 +16,8 @@ library(jsonlite)
 #'
 #' @param T Optional `(b x g x a)` array with the attributes of each group in each ballot box. Each one has a different effect for each group. This is only used for parametric models.
 #'
+#' @param V_by_group Optional selection of the columns of `V` that have a different effect for each group, instead of a common one: their names, their numbers, or `TRUE` for all of them. They are moved from `V` to `T`, with the same value for every group.
+#'
 #' @details
 #' If `X` and `W` are directly supplied, they must match the
 #' dimensions of ballot boxes `(b)`. Alternatively, if `json_path` is provided, the function expects
@@ -32,7 +34,8 @@ library(jsonlite)
 #' \describe{
 #'   \item{\code{X}}{The candidate votes matrix \code{(b x c)}.}
 #'   \item{\code{W}}{The group votes matrix \code{(b x g)}.}
-#'   \item{\code{V}}{The parametric covariates matrix \code{(b x a)}, when provided.}
+#'   \item{\code{V}}{The parametric covariates matrix \code{(b x a)}, when provided, without the columns in `V_by_group`.}
+#'   \item{\code{T}}{The array with the covariates of each group \code{(b x g x a)}, when provided, followed by the columns of `V` in `V_by_group`.}
 #' }
 #'
 #' @note
@@ -106,7 +109,7 @@ library(jsonlite)
 #'
 #' @export
 #' @aliases eim()
-eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL) {
+eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL, V_by_group = NULL) {
     x_provided <- !is.null(X)
     w_provided <- !is.null(W)
     v_provided <- !is.null(V)
@@ -223,6 +226,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL) {
     if (length(extra_params) > 0) {
         obj <- c(obj, extra_params)
     }
+    obj <- .move_to_groups(obj, V_by_group, "eim")
 
     class(obj) <- "eim"
     obj
@@ -351,9 +355,14 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL) {
 #' @section Covariates:
 #' With `V` or `T`, the probability that a voter of group `g` in ballot box `b` votes for candidate `c` is proportional to
 #' \eqn{\exp(\alpha_{gc} + \sum_a \beta_{ca} v_{ba} + \sum_a \gamma_{gca} t_{bga})}, with a zero exponent for the last
-#' candidate. A covariate of `V` has the same effect on every group, and a covariate of `T` has one effect per group. To
-#' let the effect of a covariate of the ballot box differ across groups, repeat it over the groups in `T` and leave it out
-#' of `V`.
+#' candidate. Each covariate enters in one of three ways:
+#' \itemize{
+#'   \item A covariate of the ballot box with the same effect on every group: a column of `V`.
+#'   \item A covariate with its own value for each group, and one effect per group: a slice of `T`.
+#'   \item A covariate of the ballot box with one effect per group: a column of `V` that is also selected in
+#'     `V_by_group`. It is moved to `T`, with \eqn{t_{bga} = v_{ba}} for every group, so its coefficients are in `gamma`.
+#' }
+#' If `V` has no column names, its covariates are called `v1`, `v2`, ... by their position when `V_by_group` is used.
 #'
 #' The function warns when the covariates do not identify the coefficients, which happens in three cases:
 #' \itemize{
@@ -488,6 +497,7 @@ run_em <- function(object = NULL,
                    symmetric = FALSE,
                    symmetric_weight_method = "joint",
                    T = NULL,
+                   V_by_group = NULL,
                    ...) {
     base_call <- match.call()
     all_params <- lapply(as.list(match.call(expand.dots = TRUE)), eval, parent.frame())
@@ -518,6 +528,7 @@ run_em <- function(object = NULL,
         W = W,
         V = V,
         T = T,
+        V_by_group = V_by_group,
         json_path = json_path,
         scale_factor = scale_factor,
         method = method,
@@ -654,6 +665,7 @@ bootstrap <- function(object = NULL,
                       symmetric = FALSE,
                       symmetric_weight_method = "joint",
                       T = NULL,
+                      V_by_group = NULL,
                       ...) {
     # Retrieve the default values from run_em() as a list
     all_params <- lapply(as.list(match.call(expand.dots = TRUE)), eval, parent.frame())
@@ -672,6 +684,7 @@ bootstrap <- function(object = NULL,
         .validate_eim(object$X, object$W, T = T) # nolint
         object$T <- T
     }
+    object <- .move_to_groups(object, V_by_group, "bootstrap")
 
     is_parametric <- .is_parametric(object)
 

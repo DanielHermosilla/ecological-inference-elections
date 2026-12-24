@@ -142,6 +142,47 @@ run_em(group_election)$gamma
 
 A covariate in `V` has a single coefficient for each candidate, so it could not represent two effects of opposite signs. The same covariate cannot be included in both `V` and `T`.
 
+### Covariates of the electoral unit with an effect per group
+
+A covariate can take one value per electoral unit and still affect each group differently. For instance, a higher income in the area may increase the support for a candidate among young voters and decrease it among the older ones. Its term is $\gamma_{gca}v_{ba}$, that is, a covariate of `T` with $t_{bga}=v_{ba}$ for every group.
+
+There is no need to build `T` in this case. The covariate is supplied in `V`, and the argument `V_by_group` selects the columns with an effect per group. In the following example, the coefficient of `income` is 0.8 for the young and -0.8 for the old, while the one of `turnout` is 0.4 for both. A strict `param_threshold` is used, since the coefficients need more iterations to converge than the global probabilities:
+
+```{r}
+set.seed(42)
+units <- 200
+V <- cbind(income = rnorm(units), turnout = rnorm(units))
+W <- simulate_election(num_ballots = units, num_candidates = 2, num_groups = 2, seed = 42)$W
+colnames(W) <- c("young", "old")
+
+votes_young <- rbinom(units, W[, "young"], plogis(0.8 * V[, "income"] + 0.4 * V[, "turnout"]))
+votes_old <- rbinom(units, W[, "old"], plogis(-0.8 * V[, "income"] + 0.4 * V[, "turnout"]))
+votes_left <- votes_young + votes_old
+X <- cbind(left = votes_left, right = rowSums(W) - votes_left)
+
+by_group <- run_em(
+    X = X, W = W, V = V, V_by_group = "income",
+    param_threshold = 1e-8, adjust_prob_cond_method = ""
+)
+by_group$gamma
+by_group$beta
+```
+
+The coefficients of `income` are in `gamma`, with one row per group, and the one of `turnout` is in `beta`. The columns can also be selected by their number, as in `V_by_group = 1`, which is the only option if `V` has no column names, and `V_by_group = TRUE` selects all of them.
+
+If `income` has a single effect for both groups, the two effects cancel out:
+
+```{r}
+run_em(X = X, W = W, V = V, param_threshold = 1e-8, adjust_prob_cond_method = "")$beta
+```
+
+An effect per group requires $G(C-1)$ coefficients per covariate instead of $C-1$. The function `covariate_impact()` tests whether the effects differ across groups:
+
+```{r}
+tests <- covariate_impact(by_group, covariates = "income")$tests
+tests[, c("covariate", "differs_statistic", "differs_df", "differs_p_value")]
+```
+
 ## Standard errors
 
 `standard_errors()` computes the standard errors of the coefficients from Oakes' identity, without resampling, and those of the global probabilities $P_{gc}$ by the delta method. It needs $2d$ additional E-steps, where $d$ is the number of coefficients. The standard errors assume that the EM reached its fixed point, so the model should be fitted with a strict `param_threshold`. Without the adjustment of the conditional probabilities to the margins (`adjust_prob_cond_method = ""`), the estimates are a fixed point of the EM:

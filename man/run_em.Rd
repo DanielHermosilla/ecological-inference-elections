@@ -39,6 +39,7 @@ run_em(
   symmetric = FALSE,
   symmetric_weight_method = "joint",
   T = NULL,
+  V_by_group = NULL,
   ...
 )
 }
@@ -148,6 +149,8 @@ samples for the \code{mvn_cdf} method. The default value is \code{5000}. This ar
 
 \item{T}{Optional \verb{(b x g x a)} array with the attributes of each group in each ballot box. Each one has a different effect for each group. This is only used for parametric models.}
 
+\item{V_by_group}{Optional selection of the columns of \code{V} that have a different effect for each group, instead of a common one: their names, their numbers, or \code{TRUE} for all of them. They are moved from \code{V} to \code{T}, with the same value for every group.}
+
 \item{...}{Added for compability}
 }
 \value{
@@ -228,9 +231,14 @@ If there are ballot-boxes with mismatch between \code{W} and \code{X}, and \code
 
 With \code{V} or \code{T}, the probability that a voter of group \code{g} in ballot box \code{b} votes for candidate \code{c} is proportional to
 \eqn{\exp(\alpha_{gc} + \sum_a \beta_{ca} v_{ba} + \sum_a \gamma_{gca} t_{bga})}, with a zero exponent for the last
-candidate. A covariate of \code{V} has the same effect on every group, and a covariate of \code{T} has one effect per group. To
-let the effect of a covariate of the ballot box differ across groups, repeat it over the groups in \code{T} and leave it out
-of \code{V}.
+candidate. Each covariate enters in one of three ways:
+\itemize{
+\item A covariate of the ballot box with the same effect on every group: a column of \code{V}.
+\item A covariate with its own value for each group, and one effect per group: a slice of \code{T}.
+\item A covariate of the ballot box with one effect per group: a column of \code{V} that is also selected in
+\code{V_by_group}. It is moved to \code{T}, with \eqn{t_{bga} = v_{ba}} for every group, so its coefficients are in \code{gamma}.
+}
+If \code{V} has no column names, its covariates are called \code{v1}, \code{v2}, ... by their position when \code{V_by_group} is used.
 
 The function warns when the covariates do not identify the coefficients, which happens in three cases:
 \itemize{

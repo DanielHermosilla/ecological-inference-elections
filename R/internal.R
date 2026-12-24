@@ -560,6 +560,7 @@
 #' @param W Group-vote matrix.
 #' @param V Optional attribute matrix for the parametric model.
 #' @param T Optional array of attributes per group for the parametric model.
+#' @param V_by_group Optional selection of the columns of `V` with one effect per group.
 #' @param json_path Optional JSON path used to build the object.
 #' @param scale_factor Numeric scaling factor applied to `X` and `W`.
 #' @param method Character string with the selected EM method.
@@ -572,6 +573,7 @@
                                    W,
                                    V,
                                    T,
+                                   V_by_group,
                                    json_path,
                                    scale_factor,
                                    method,
@@ -590,6 +592,7 @@
         .validate_eim(object$X, object$W, T = T)
         object$T <- T
     }
+    object <- .move_to_groups(object, V_by_group, "run_em")
 
     if (scale_factor != 1) {
         object$X <- round(object$X / scale_factor)

@@ -68,6 +68,12 @@
     if (n == 0L) character(0) else if (is.null(names)) paste0(prefix, seq_len(n)) else names
 }
 
+#' Positions followed by their names, if there are any, for the messages.
+#' @noRd
+.numbered_name <- function(index, names) {
+    if (is.null(names)) index else sprintf("%d (%s)", index, names[index])
+}
+
 #' Checks the starting values given by the user and returns the initial theta. Missing ones start at zero.
 #' @noRd
 .initial_theta <- function(alpha_init, beta_init, gamma_init, design, num_candidates, caller) {
@@ -94,6 +100,71 @@
         stop(caller, ": the starting values must be finite numbers.")
     }
     as.double(theta)
+}
+
+#' Moves the columns of `V` selected by `V_by_group` to `T`, repeating each one over the groups.
+#'
+#' The model has one effect per group for them, instead of a common one: they are covariates of the groups with
+#' `t_bga = v_ba` for every `g`. The moved covariates go after the ones already in `T`. All of them get names, so that
+#' the covariates without one keep the number of their original column (`v2` in `gamma` is the second column of `V`).
+#' @noRd
+.move_to_groups <- function(object, V_by_group, caller) {
+    if (length(V_by_group) == 0L) {
+        return(object)
+    }
+    V <- object[["V"]]
+    if (is.null(V)) {
+        stop(caller, ": 'V_by_group' requires 'V'.")
+    }
+    .validate_eim(object$X, object$W, V)
+    moved <- .select_covariates(V_by_group, V, dimnames(object[["T"]])[[3]], caller)
+    if (length(moved) == 0L) {
+        return(object)
+    }
+
+    B <- nrow(V)
+    G <- ncol(object$W)
+    colnames(V) <- .dim_labels(colnames(V), ncol(V), "v")
+    previous <- object[["T"]]
+    At <- if (is.null(previous)) 0L else dim(previous)[3]
+    # Each column is repeated G times in a row, since the array is filled by ballot box, then group, then covariate
+    values <- c(previous, V[, rep(moved, each = G)])
+    names <- c(.dim_labels(dimnames(previous)[[3]], At, "t"), colnames(V)[moved])
+    object[["T"]] <- array(
+        values, c(B, G, At + length(moved)),
+        dimnames = list(rownames(object$W), colnames(object$W), make.unique(names))
+    )
+    object["V"] <- if (length(moved) < ncol(V)) list(V[, -moved, drop = FALSE]) else NULL
+    object
+}
+
+#' Positions of the columns of `V` selected by name, by number or with a logical vector.
+#' @noRd
+.select_covariates <- function(selection, V, t_names, caller) {
+    available <- seq_len(ncol(V))
+    if (is.character(selection)) {
+        if (is.null(colnames(V))) {
+            stop(caller, ": 'V_by_group' has names, but the columns of 'V' do not. Use their numbers instead.")
+        }
+        unknown <- setdiff(selection, colnames(V))
+        if (length(unknown) > 0L) {
+            stop(
+                caller, ": 'V_by_group' names columns that are not in 'V': ", paste(unknown, collapse = ", "), ".",
+                if (any(unknown %in% t_names)) " The ones in 'T' already have an effect per group."
+            )
+        }
+        return(which(colnames(V) %in% selection))
+    }
+    if (is.logical(selection) && length(selection) %in% c(1L, ncol(V)) && !anyNA(selection)) {
+        return(available[selection])
+    }
+    if (is.numeric(selection) && all(selection %in% available)) {
+        return(sort(unique(as.integer(selection))))
+    }
+    stop(
+        caller, ": 'V_by_group' must select columns of 'V' by name, by number (from 1 to ", ncol(V),
+        ") or with TRUE for all of them."
+    )
 }
 
 #' Aggregates `T` over macro-groups, weighting each group by its voters in the ballot box.
@@ -181,8 +252,9 @@
             v_j <- design$V[pairs[, 1], j]
             if (stats::sd(v_j) > 0 && abs(stats::cor(t_a, v_j)) > 1 - 1e-10) {
                 stop(
-                    caller, ": column ", j, " of 'V' and slice ", a, " of 'T' contain the same covariate. ",
-                    "Include it only in 'V' (one effect for all groups) or only in 'T' (one effect per group)."
+                    caller, ": column ", .numbered_name(j, colnames(design$V)), " of 'V' and slice ",
+                    .numbered_name(a, dimnames(design$T)[[3]]), " of 'T' contain the same covariate. Include it only ",
+                    "in 'V' (one effect for all groups) or only in 'T' or 'V_by_group' (one effect per group)."
                 )
             }
         }
@@ -238,7 +310,10 @@
         where <- which(design$constant, arr.ind = TRUE, useNames = FALSE)
         warning(
             caller, ": 'T' does not vary across ballot boxes for ",
-            paste(sprintf("group %d, covariate %d", where[, 1], where[, 2]), collapse = "; "),
+            paste(sprintf(
+                "group %s, covariate %s", .numbered_name(where[, 1], colnames(design$W)),
+                .numbered_name(where[, 2], dimnames(design$T)[[3]])
+            ), collapse = "; "),
             ". Its effect cannot be separated from 'alpha', so it is not estimated and 'gamma' is NA there.",
             call. = FALSE
         )

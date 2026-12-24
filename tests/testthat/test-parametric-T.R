@@ -214,3 +214,106 @@ test_that("theta stores the coefficients of each candidate together", {
     expect_equal(theta[1:10], c(1, 2, 3, 7, 9, 15, 10, 16, 11, 17))
     expect_equal(fastei:::.unpack_theta(theta, 3L, 3L, 1L, 2L), list(alpha = alpha, beta = beta, gamma = gamma))
 })
+
+test_that("V_by_group is the same fit as T with the covariate repeated over the groups", {
+    data <- simulate_election(
+        num_ballots = 40, num_candidates = 3, num_groups = 3, ballot_voters = 60, num_covariates = 3, seed = 11
+    )
+    V <- data$V
+    colnames(V) <- c("income", "age", "rural")
+    repeated <- array(0, c(40, 3, 2), dimnames = list(NULL, NULL, c("income", "rural")))
+    for (g in 1:3) {
+        repeated[, g, ] <- V[, c("income", "rural")]
+    }
+    expected <- run_em(X = data$X, W = data$W, V = V[, "age", drop = FALSE], T = repeated)
+
+    selections <- list(c("income", "rural"), c("rural", "income"), c(1, 3), c(TRUE, FALSE, TRUE))
+    for (selection in selections) {
+        fit <- run_em(X = data$X, W = data$W, V = V, V_by_group = selection)
+        expect_identical(fit$gamma, expected$gamma)
+        expect_identical(fit$beta, expected$beta)
+        expect_identical(fit$prob, expected$prob)
+    }
+
+    # The same through eim() and through an object, which is not modified
+    model <- eim(X = data$X, W = data$W, V = V)
+    from_model <- run_em(model, V_by_group = c("income", "rural"))
+    from_eim <- run_em(eim(X = data$X, W = data$W, V = V, V_by_group = c("income", "rural")))
+    expect_identical(from_model$gamma, expected$gamma)
+    expect_identical(from_eim$gamma, expected$gamma)
+    expect_identical(model$V, V)
+
+    args <- list(nboot = 3, seed = 1, maxiter = 5)
+    boot <- do.call(bootstrap, c(list(model, V_by_group = c("income", "rural")), args))
+    boot_expected <- do.call(
+        bootstrap, c(list(X = data$X, W = data$W, V = V[, "age", drop = FALSE], T = repeated), args)
+    )
+    expect_identical(boot$sd_gamma, boot_expected$sd_gamma)
+})
+
+test_that("V_by_group works for all the columns, without names, and together with T", {
+    data <- simulate_with_T(At = 1L, seed = 12)
+    V <- cbind(data$V, rnorm(40), rnorm(40))
+
+    # The names follow the original columns
+    one <- eim(X = data$X, W = data$W, V = V, V_by_group = 2)
+    expect_equal(colnames(one$V), c("v1", "v3"))
+    expect_equal(dimnames(one[["T"]])[[3]], "v2")
+    for (g in 1:3) {
+        expect_equal(unname(one[["T"]][, g, 1]), V[, 2])
+    }
+
+    all <- eim(X = data$X, W = data$W, V = V, V_by_group = TRUE)
+    expect_null(all[["V"]])
+    expect_equal(dim(all[["T"]]), c(40L, 3L, 3L))
+    expect_null(run_em(all, maxiter = 2)$beta)
+
+    both <- eim(X = data$X, W = data$W, V = V, T = data$T, V_by_group = 1)
+    expect_equal(dimnames(both[["T"]])[[3]], c("t1", "v1"))
+    expect_equal(unname(both[["T"]][, , 1]), unname(data$T[, , 1]))
+    unnamed <- eim(X = data$X, W = data$W, V = V, T = unname(data$T), V_by_group = 1)
+    expect_equal(dimnames(unnamed[["T"]])[[3]], c("t1", "v1"))
+
+    for (none in list(NULL, FALSE, character(0))) {
+        untouched <- eim(X = data$X, W = data$W, V = V, V_by_group = none)
+        expect_identical(untouched[["V"]], V)
+        expect_null(untouched[["T"]])
+    }
+})
+
+test_that("V_by_group is an effect per group for the aggregated groups, the tests and the errors", {
+    data <- simulate_with_T(seed = 13)
+    V <- cbind(income = data$V[, 1], age = rnorm(40))
+    fit <- run_em(
+        X = data$X, W = data$W, V = V, V_by_group = "income", group_agg = c(2, 3),
+        param_threshold = 1e-6, adjust_prob_cond_method = ""
+    )
+    expect_equal(unname(fit$T_agg[, 1, 1]), unname(V[, "income"]))
+    expect_equal(dim(fit$gamma), c(2L, 2L, 1L))
+
+    impact <- covariate_impact(fit)
+    expect_equal(impact$tests$covariate, c("age", "income"))
+    expect_equal(impact$tests$case, c(1L, 3L))
+    expect_true(any(grepl("^gamma\\[.*,income\\]$", rownames(vcov(fit)))))
+})
+
+test_that("V_by_group is validated", {
+    data <- simulate_with_T(seed = 14)
+    V <- cbind(income = data$V[, 1], age = rnorm(40))
+    model <- eim(X = data$X, W = data$W, V = V)
+
+    expect_error(run_em(model, V_by_group = "wage"), "not in 'V': wage", fixed = TRUE)
+    expect_error(run_em(eim(data$X, data$W, V = unname(V)), V_by_group = "income"), "Use their numbers")
+    expect_error(eim(data$X, data$W, V_by_group = "income"), "requires 'V'")
+    for (wrong in list(3, 0, -1, 1.5, NA, NA_real_, c(TRUE, FALSE, TRUE), list("income"))) {
+        expect_error(bootstrap(model, nboot = 2, V_by_group = wrong), "must select columns of 'V'")
+    }
+
+    moved <- eim(X = data$X, W = data$W, V = V, V_by_group = "income")
+    expect_error(run_em(moved, V_by_group = "income"), "already have an effect per group")
+    expect_error(
+        run_em(eim(data$X, data$W, V = cbind(V, copy = V[, "income"])), V_by_group = "income"),
+        "column 2 (copy) of 'V' and slice 1 (income) of 'T' contain the same covariate",
+        fixed = TRUE
+    )
+})

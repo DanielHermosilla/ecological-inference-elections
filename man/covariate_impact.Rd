@@ -46,7 +46,7 @@ The covariate is called \eqn{s_{bga}}, since \eqn{x_{bc}} are the votes, and its
    Case \tab Enters through \tab \eqn{s_{bga}} \tab \eqn{\nu_{gca}} \cr
    1 \tab \code{V} \tab \eqn{v_{ba}} \tab \eqn{\beta_{ca}} \cr
    2 \tab \code{T}, varying across groups \tab \eqn{t_{bga}} \tab \eqn{\gamma_{gca}} \cr
-   3 \tab \code{T}, with \eqn{t_{bga} = v_{ba}} for every \eqn{g} \tab \eqn{v_{ba}} \tab \eqn{\gamma_{gca}} \cr
+   3 \tab \code{V_by_group}, or \code{T} with \eqn{t_{bga} = v_{ba}} for every \eqn{g} \tab \eqn{v_{ba}} \tab \eqn{\gamma_{gca}} \cr
 }
 
 

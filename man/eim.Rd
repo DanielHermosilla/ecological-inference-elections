@@ -5,7 +5,14 @@
 \alias{eim()}
 \title{S3 Object for the Expectation-Maximization Algorithm}
 \usage{
-eim(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL)
+eim(
+  X = NULL,
+  W = NULL,
+  V = NULL,
+  json_path = NULL,
+  T = NULL,
+  V_by_group = NULL
+)
 }
 \arguments{
 \item{X}{A \verb{(b x c)} matrix representing candidate votes per ballot box.}
@@ -17,13 +24,16 @@ eim(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL)
 \item{json_path}{A path to a JSON file containing \code{X}, \code{W} (and optionally \code{V} and \code{T}) fields, stored as nested arrays. It may contain additional fields with other attributes, which will be added to the returned object.}
 
 \item{T}{Optional \verb{(b x g x a)} array with the attributes of each group in each ballot box. Each one has a different effect for each group. This is only used for parametric models.}
+
+\item{V_by_group}{Optional selection of the columns of \code{V} that have a different effect for each group, instead of a common one: their names, their numbers, or \code{TRUE} for all of them. They are moved from \code{V} to \code{T}, with the same value for every group.}
 }
 \value{
 A list of class \code{eim} containing:
 \describe{
 \item{\code{X}}{The candidate votes matrix \code{(b x c)}.}
 \item{\code{W}}{The group votes matrix \code{(b x g)}.}
-\item{\code{V}}{The parametric covariates matrix \code{(b x a)}, when provided.}
+\item{\code{V}}{The parametric covariates matrix \code{(b x a)}, when provided, without the columns in \code{V_by_group}.}
+\item{\code{T}}{The array with the covariates of each group \code{(b x g x a)}, when provided, followed by the columns of \code{V} in \code{V_by_group}.}
 }
 }
 \description{

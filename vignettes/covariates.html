@@ -12,7 +12,7 @@
 
 <meta name="author" content="Charles Thraves, Pablo Ubilla, Daniel Hermosilla" />
 
-<meta name="date" content="2026-12-22" />
+<meta name="date" content="2026-12-24" />
 
 <title>Using the covariate approach</title>
 
@@ -341,7 +341,7 @@ code > span.er { color: #a61717; background-color: #e3d2d2; }
 
 <h1 class="title toc-ignore">Using the covariate approach</h1>
 <h4 class="author">Charles Thraves, Pablo Ubilla, Daniel Hermosilla</h4>
-<h4 class="date">2026-12-22</h4>
+<h4 class="date">2026-12-24</h4>
 
 
 
@@ -555,6 +555,64 @@ decreases it in the other:</p>
 candidate, so it could not represent two effects of opposite signs. The
 same covariate cannot be included in both <code>V</code> and
 <code>T</code>.</p>
+<div id="covariates-of-the-electoral-unit-with-an-effect-per-group" class="section level3">
+<h3>Covariates of the electoral unit with an effect per group</h3>
+<p>A covariate can take one value per electoral unit and still affect
+each group differently. For instance, a higher income in the area may
+increase the support for a candidate among young voters and decrease it
+among the older ones. Its term is <span class="math inline">\(\gamma_{gca}v_{ba}\)</span>, that is, a covariate
+of <code>T</code> with <span class="math inline">\(t_{bga}=v_{ba}\)</span> for every group.</p>
+<p>There is no need to build <code>T</code> in this case. The covariate
+is supplied in <code>V</code>, and the argument <code>V_by_group</code>
+selects the columns with an effect per group. In the following example,
+the coefficient of <code>income</code> is 0.8 for the young and -0.8 for
+the old, while the one of <code>turnout</code> is 0.4 for both. A strict
+<code>param_threshold</code> is used, since the coefficients need more
+iterations to converge than the global probabilities:</p>
+<div class="sourceCode" id="cb18"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb18-1"><a href="#cb18-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb18-2"><a href="#cb18-2" tabindex="-1"></a>units <span class="ot">&lt;-</span> <span class="dv">200</span></span>
+<span id="cb18-3"><a href="#cb18-3" tabindex="-1"></a>V <span class="ot">&lt;-</span> <span class="fu">cbind</span>(<span class="at">income =</span> <span class="fu">rnorm</span>(units), <span class="at">turnout =</span> <span class="fu">rnorm</span>(units))</span>
+<span id="cb18-4"><a href="#cb18-4" tabindex="-1"></a>W <span class="ot">&lt;-</span> <span class="fu">simulate_election</span>(<span class="at">num_ballots =</span> units, <span class="at">num_candidates =</span> <span class="dv">2</span>, <span class="at">num_groups =</span> <span class="dv">2</span>, <span class="at">seed =</span> <span class="dv">42</span>)<span class="sc">$</span>W</span>
+<span id="cb18-5"><a href="#cb18-5" tabindex="-1"></a><span class="fu">colnames</span>(W) <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;young&quot;</span>, <span class="st">&quot;old&quot;</span>)</span>
+<span id="cb18-6"><a href="#cb18-6" tabindex="-1"></a></span>
+<span id="cb18-7"><a href="#cb18-7" tabindex="-1"></a>votes_young <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(units, W[, <span class="st">&quot;young&quot;</span>], <span class="fu">plogis</span>(<span class="fl">0.8</span> <span class="sc">*</span> V[, <span class="st">&quot;income&quot;</span>] <span class="sc">+</span> <span class="fl">0.4</span> <span class="sc">*</span> V[, <span class="st">&quot;turnout&quot;</span>]))</span>
+<span id="cb18-8"><a href="#cb18-8" tabindex="-1"></a>votes_old <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(units, W[, <span class="st">&quot;old&quot;</span>], <span class="fu">plogis</span>(<span class="sc">-</span><span class="fl">0.8</span> <span class="sc">*</span> V[, <span class="st">&quot;income&quot;</span>] <span class="sc">+</span> <span class="fl">0.4</span> <span class="sc">*</span> V[, <span class="st">&quot;turnout&quot;</span>]))</span>
+<span id="cb18-9"><a href="#cb18-9" tabindex="-1"></a>votes_left <span class="ot">&lt;-</span> votes_young <span class="sc">+</span> votes_old</span>
+<span id="cb18-10"><a href="#cb18-10" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">cbind</span>(<span class="at">left =</span> votes_left, <span class="at">right =</span> <span class="fu">rowSums</span>(W) <span class="sc">-</span> votes_left)</span>
+<span id="cb18-11"><a href="#cb18-11" tabindex="-1"></a></span>
+<span id="cb18-12"><a href="#cb18-12" tabindex="-1"></a>by_group <span class="ot">&lt;-</span> <span class="fu">run_em</span>(</span>
+<span id="cb18-13"><a href="#cb18-13" tabindex="-1"></a>    <span class="at">X =</span> X, <span class="at">W =</span> W, <span class="at">V =</span> V, <span class="at">V_by_group =</span> <span class="st">&quot;income&quot;</span>,</span>
+<span id="cb18-14"><a href="#cb18-14" tabindex="-1"></a>    <span class="at">param_threshold =</span> <span class="fl">1e-8</span>, <span class="at">adjust_prob_cond_method =</span> <span class="st">&quot;&quot;</span></span>
+<span id="cb18-15"><a href="#cb18-15" tabindex="-1"></a>)</span>
+<span id="cb18-16"><a href="#cb18-16" tabindex="-1"></a>by_group<span class="sc">$</span>gamma</span></code></pre></div>
+<pre><code>## , , income
+## 
+##             left
+## young  0.7674230
+## old   -0.7679494</code></pre>
+<div class="sourceCode" id="cb20"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" tabindex="-1"></a>by_group<span class="sc">$</span>beta</span></code></pre></div>
+<pre><code>##       turnout
+## left 0.399769</code></pre>
+<p>The coefficients of <code>income</code> are in <code>gamma</code>,
+with one row per group, and the one of <code>turnout</code> is in
+<code>beta</code>. The columns can also be selected by their number, as
+in <code>V_by_group = 1</code>, which is the only option if
+<code>V</code> has no column names, and <code>V_by_group = TRUE</code>
+selects all of them.</p>
+<p>If <code>income</code> has a single effect for both groups, the two
+effects cancel out:</p>
+<div class="sourceCode" id="cb22"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" tabindex="-1"></a><span class="fu">run_em</span>(<span class="at">X =</span> X, <span class="at">W =</span> W, <span class="at">V =</span> V, <span class="at">param_threshold =</span> <span class="fl">1e-8</span>, <span class="at">adjust_prob_cond_method =</span> <span class="st">&quot;&quot;</span>)<span class="sc">$</span>beta</span></code></pre></div>
+<pre><code>##          income   turnout
+## left 0.03913367 0.3185717</code></pre>
+<p>An effect per group requires <span class="math inline">\(G(C-1)\)</span> coefficients per covariate instead
+of <span class="math inline">\(C-1\)</span>. The function
+<code>covariate_impact()</code> tests whether the effects differ across
+groups:</p>
+<div class="sourceCode" id="cb24"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" tabindex="-1"></a>tests <span class="ot">&lt;-</span> <span class="fu">covariate_impact</span>(by_group, <span class="at">covariates =</span> <span class="st">&quot;income&quot;</span>)<span class="sc">$</span>tests</span>
+<span id="cb24-2"><a href="#cb24-2" tabindex="-1"></a>tests[, <span class="fu">c</span>(<span class="st">&quot;covariate&quot;</span>, <span class="st">&quot;differs_statistic&quot;</span>, <span class="st">&quot;differs_df&quot;</span>, <span class="st">&quot;differs_p_value&quot;</span>)]</span></code></pre></div>
+<pre><code>##   covariate differs_statistic differs_df differs_p_value
+## 1    income           406.535          1    2.081501e-90</code></pre>
+</div>
 </div>
 <div id="standard-errors" class="section level2">
 <h2>Standard errors</h2>
@@ -569,15 +627,15 @@ its fixed point, so the model should be fitted with a strict
 probabilities to the margins
 (<code>adjust_prob_cond_method = &quot;&quot;</code>), the estimates are a fixed
 point of the EM:</p>
-<div class="sourceCode" id="cb18"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb18-1"><a href="#cb18-1" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">run_em</span>(group_election, <span class="at">param_threshold =</span> <span class="fl">1e-8</span>, <span class="at">adjust_prob_cond_method =</span> <span class="st">&quot;&quot;</span>)</span>
-<span id="cb18-2"><a href="#cb18-2" tabindex="-1"></a>se <span class="ot">&lt;-</span> <span class="fu">standard_errors</span>(fit)</span>
-<span id="cb18-3"><a href="#cb18-3" tabindex="-1"></a>se<span class="sc">$</span>gamma</span></code></pre></div>
+<div class="sourceCode" id="cb26"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb26-1"><a href="#cb26-1" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">run_em</span>(group_election, <span class="at">param_threshold =</span> <span class="fl">1e-8</span>, <span class="at">adjust_prob_cond_method =</span> <span class="st">&quot;&quot;</span>)</span>
+<span id="cb26-2"><a href="#cb26-2" tabindex="-1"></a>se <span class="ot">&lt;-</span> <span class="fu">standard_errors</span>(fit)</span>
+<span id="cb26-3"><a href="#cb26-3" tabindex="-1"></a>se<span class="sc">$</span>gamma</span></code></pre></div>
 <pre><code>## , , 1
 ## 
 ##            [,1]
 ## [1,] 0.04193262
 ## [2,] 0.02630333</code></pre>
-<div class="sourceCode" id="cb20"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" tabindex="-1"></a>se<span class="sc">$</span>p_bar</span></code></pre></div>
+<div class="sourceCode" id="cb28"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb28-1"><a href="#cb28-1" tabindex="-1"></a>se<span class="sc">$</span>p_bar</span></code></pre></div>
 <pre><code>##             [,1]        [,2]
 ## [1,] 0.007075506 0.007075506
 ## [2,] 0.007420530 0.007420530</code></pre>
@@ -600,23 +658,23 @@ number of principal components to retain via the argument
 of explained variance using <code>sd_threshold</code>. The example below
 illustrates how PCA can be applied to the covariate matrix
 <code>V</code> in the simulated election:</p>
-<div class="sourceCode" id="cb22"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" tabindex="-1"></a>PCA_election <span class="ot">&lt;-</span> <span class="fu">PCA</span>(election, <span class="at">components =</span> <span class="dv">2</span>)</span>
-<span id="cb22-2"><a href="#cb22-2" tabindex="-1"></a><span class="fu">dim</span>(PCA_election<span class="sc">$</span>V)</span></code></pre></div>
+<div class="sourceCode" id="cb30"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" tabindex="-1"></a>PCA_election <span class="ot">&lt;-</span> <span class="fu">PCA</span>(election, <span class="at">components =</span> <span class="dv">2</span>)</span>
+<span id="cb30-2"><a href="#cb30-2" tabindex="-1"></a><span class="fu">dim</span>(PCA_election<span class="sc">$</span>V)</span></code></pre></div>
 <pre><code>## [1] 500   2</code></pre>
 <p>As expected, the resulting covariate matrix contains only two
 columns, corresponding to the two retained principal components. The EM
 algorithm can then be run on this modified election object:</p>
-<div class="sourceCode" id="cb24"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" tabindex="-1"></a>pca_result <span class="ot">&lt;-</span> <span class="fu">run_em</span>(PCA_election)</span>
-<span id="cb24-2"><a href="#cb24-2" tabindex="-1"></a>pca_global_probability <span class="ot">&lt;-</span> <span class="fu">global_prob</span>(pca_result<span class="sc">$</span>W, pca_result<span class="sc">$</span>prob)</span>
-<span id="cb24-3"><a href="#cb24-3" tabindex="-1"></a>pca_global_mae <span class="ot">&lt;-</span> <span class="fu">mean</span>(<span class="fu">abs</span>(pca_global_probability <span class="sc">-</span> real_global_probability))</span></code></pre></div>
+<div class="sourceCode" id="cb32"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb32-1"><a href="#cb32-1" tabindex="-1"></a>pca_result <span class="ot">&lt;-</span> <span class="fu">run_em</span>(PCA_election)</span>
+<span id="cb32-2"><a href="#cb32-2" tabindex="-1"></a>pca_global_probability <span class="ot">&lt;-</span> <span class="fu">global_prob</span>(pca_result<span class="sc">$</span>W, pca_result<span class="sc">$</span>prob)</span>
+<span id="cb32-3"><a href="#cb32-3" tabindex="-1"></a>pca_global_mae <span class="ot">&lt;-</span> <span class="fu">mean</span>(<span class="fu">abs</span>(pca_global_probability <span class="sc">-</span> real_global_probability))</span></code></pre></div>
 <p>The simulated covariates are independent, so two components discard
 part of their information, and the improvement is smaller than with the
 five covariates. PCA is more useful when the covariates are correlated.
 The result can be evaluated by comparing the PCA-based model with the
 non-parametric baseline:</p>
-<div class="sourceCode" id="cb25"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" tabindex="-1"></a>pca_improvement <span class="ot">&lt;-</span> (non_parametric_mae <span class="sc">-</span> pca_global_mae) <span class="sc">/</span></span>
-<span id="cb25-2"><a href="#cb25-2" tabindex="-1"></a>    non_parametric_mae <span class="sc">*</span> <span class="dv">100</span></span>
-<span id="cb25-3"><a href="#cb25-3" tabindex="-1"></a>pca_improvement</span></code></pre></div>
+<div class="sourceCode" id="cb33"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb33-1"><a href="#cb33-1" tabindex="-1"></a>pca_improvement <span class="ot">&lt;-</span> (non_parametric_mae <span class="sc">-</span> pca_global_mae) <span class="sc">/</span></span>
+<span id="cb33-2"><a href="#cb33-2" tabindex="-1"></a>    non_parametric_mae <span class="sc">*</span> <span class="dv">100</span></span>
+<span id="cb33-3"><a href="#cb33-3" tabindex="-1"></a>pca_improvement</span></code></pre></div>
 <pre><code>## [1] 56.05188</code></pre>
 <p>The resulting value represents the percentage reduction in MAE
 achieved by applying PCA relative to the non-parametric approach.</p>
