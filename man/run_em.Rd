@@ -40,7 +40,9 @@ run_em(
   symmetric_weight_method = "joint",
   T = NULL,
   V_by_group = NULL,
-  ...
+  ...,
+  beta_mask = NULL,
+  gamma_mask = NULL
 )
 }
 \arguments{
@@ -152,6 +154,10 @@ samples for the \code{mvn_cdf} method. The default value is \code{5000}. This ar
 \item{V_by_group}{Optional selection of the columns of \code{V} that have a different effect for each group, instead of a common one: their names, their numbers, or \code{TRUE} for all of them. They are moved from \code{V} to \code{T}, with the same value for every group.}
 
 \item{...}{Added for compability}
+
+\item{beta_mask}{Optional logical \verb{(c x a)} matrix that marks which coefficients of \code{V} are estimated, with one row for every candidate. \code{FALSE} fixes a coefficient at zero, and the candidate with every entry \code{FALSE} is the reference of the model. By default, only the last candidate is \code{FALSE}. See the section \strong{Masks} in \link{run_em}.}
+
+\item{gamma_mask}{The same for the coefficients of \code{T}, after moving the columns in \code{V_by_group}: a logical \verb{(g x c x a)} array, or a \verb{(c x a)} matrix that is used for every group.}
 }
 \value{
 The function returns an \code{eim} object with the function arguments and the following attributes:
@@ -167,9 +173,9 @@ given the observed outcome at the particular ballot-box.
 \item{expected_outcome}{
 A \verb{(g x c x b)} 3d-array with the expected votes cast for each ballot-box.
 }
-\item{alpha}{If \code{V} or \code{T} is supplied, the \verb{(g x (c-1))} matrix of group coefficients.}
-\item{beta}{If \code{V} is supplied, the \verb{((c-1) x a)} matrix with its coefficients.}
-\item{gamma}{If \code{T} is supplied, the \verb{(g x (c-1) x a)} array with its coefficients. It is \code{NA} for a group where the covariate does not vary across ballot boxes, since that effect cannot be separated from \code{alpha}.}
+\item{alpha}{If \code{V} or \code{T} is supplied, the \verb{(g x (c-1))} matrix of group coefficients, without the reference candidate.}
+\item{beta}{If \code{V} is supplied, the \verb{((c-1) x a)} matrix with its coefficients. The ones fixed by \code{beta_mask} are zero.}
+\item{gamma}{If \code{T} is supplied, the \verb{(g x (c-1) x a)} array with its coefficients. The ones fixed by \code{gamma_mask} are zero. It is \code{NA} for a group where the covariate does not vary across ballot boxes, since that effect cannot be separated from \code{alpha}.}
 \item{logLik}{The reported log-likelihood. For a non-symmetric fit, with or without covariates,
 it is evaluated at the returned probabilities.}
 \item{iterations}{The total number of iterations performed by the EM algorithm.}
@@ -230,8 +236,8 @@ If there are ballot-boxes with mismatch between \code{W} and \code{X}, and \code
 \section{Covariates}{
 
 With \code{V} or \code{T}, the probability that a voter of group \code{g} in ballot box \code{b} votes for candidate \code{c} is proportional to
-\eqn{\exp(\alpha_{gc} + \sum_a \beta_{ca} v_{ba} + \sum_a \gamma_{gca} t_{bga})}, with a zero exponent for the last
-candidate. Each covariate enters in one of three ways:
+\eqn{\exp(\alpha_{gc} + \sum_a \beta_{ca} v_{ba} + \sum_a \gamma_{gca} t_{bga})}, with a zero exponent for the reference
+candidate, which is the last one by default. Each covariate enters in one of three ways:
 \itemize{
 \item A covariate of the ballot box with the same effect on every group: a column of \code{V}.
 \item A covariate with its own value for each group, and one effect per group: a slice of \code{T}.
@@ -249,6 +255,41 @@ the same probabilities: the probabilities can be used, but the coefficients shou
 \item Too many ballot boxes have groups of the same size. Two such groups can swap their probabilities without
 changing the likelihood, so the coefficients may not be identified.
 }
+}
+
+\section{Masks}{
+
+The masks say which coefficients are estimated. \link{eim} stores them in the object, as \code{beta_mask} \verb{(c x a)} for \code{V} and
+\code{gamma_mask} \verb{(g x c x a)} for \code{T}. Both have every candidate, and by default only the last one is \code{FALSE}. They can be
+edited in the object or given as arguments, with the names of the candidates, groups and covariates or by position.
+For example, with a covariate in \code{T}:
+\preformatted{
+model <- eim(X, W, T = T)
+
+# The covariates do not affect centre, with respect to the reference
+model$gamma_mask[, "centre", ] <- FALSE
+
+# Now centre is the reference, instead of the last candidate, and every coefficient is estimated
+model$gamma_mask[, "right", ] <- TRUE
+run_em(model)
+}
+\itemize{
+\item A \code{FALSE} coefficient is fixed at zero. Its standard error is \code{NA} and it is not in \code{vcov()}.
+\item The reference is the candidate with every entry \code{FALSE}, and one is needed, since only the differences between
+candidates are identified. If there are several, it is the last of them, and the others keep only their \code{alpha}.
+\code{alpha}, \code{beta} and \code{gamma} do not include the reference.
+\item With \code{V} and \code{T}, the reference must be the same in both masks. If only one of them is given as an argument and
+the other fixes no coefficient, the other takes its reference.
+}
+If only the reference changes, the model is the same: the probabilities do not change, except for the tolerance of
+the algorithm, and the coefficients are differences with another candidate. That is not the case when other
+coefficients are fixed. A zero means that the covariate does not change the odds between that candidate and the
+reference, not that it has no effect on the probability of the candidate, so the restriction depends on the
+reference. The mask should be chosen before looking at the estimates: fixing at zero the coefficients that were not
+significant makes the remaining standard errors too small. \link{linear_hypothesis} tests whether they are zero.
+
+Symmetric fits only support the default masks. With \code{group_agg}, \code{gamma_mask} keeps the original groups, and the ones
+that are merged must have the same mask.
 }
 
 \examples{

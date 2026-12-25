@@ -43,9 +43,9 @@ extern "C"
     Matrix bootSingleMat(Matrix *xmat, Matrix *wmat, int bootiter, const bool verbose);
 
     // `theta` and `sdTheta` are column vectors in the order described in parametric_main.c. `sdThetaInv` is only filled
-    // when the directions are estimated separately.
+    // when the directions are estimated separately. `free_theta` is the one of EM_Algorithm(), for the forward direction.
     void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, const Matrix *T, const Matrix *theta,
-                             int bootiter, const int maxiter, const double maxtime, const double ll_threshold,
+                             const int *free_theta, int bootiter, const int maxiter, const double maxtime, const double ll_threshold,
                              const double param_threshold, const char *parametric_convergence, const int maxnewton,
                              const bool verbose, Matrix *sdTheta, Matrix *sdThetaInv,
                              const char *adjust_prob_cond_method, bool adjust_prob_cond_every, const char *q_method,

@@ -48,8 +48,9 @@ groups. This function is for any other restriction, such as the equality of two 
 \item \code{gamma[g,c,a]}, the effect of covariate \code{a} of \code{T} on candidate \code{c} in group \code{g}.
 }
 The labels are the column names of \code{W} (groups), \code{X} (candidates), \code{V} and the third dimension of \code{T}. Without
-names they are \verb{g1, g2, ...}, \verb{c1, c2, ...}, \verb{v1, ...} and \verb{t1, ...}. The last candidate is the reference of the
-model and has no coefficients, and a \code{gamma} that was not estimated (\code{NA} in \code{object$gamma}) is not listed.
+names they are \verb{g1, g2, ...}, \verb{c1, c2, ...}, \verb{v1, ...} and \verb{t1, ...}. The reference candidate, the last one unless the
+masks of \link{run_em} change it, has no coefficients. The coefficients that were not estimated are not listed: the ones
+fixed at zero by a mask and the \code{NA} in \code{object$gamma}.
 }
 
 \section{Writing R}{

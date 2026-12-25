@@ -95,6 +95,7 @@
 #'   \item{\code{real_alpha}}{A \code{(g x (c-1))} matrix with the true intercepts.}
 #'   \item{\code{real_beta}}{A \code{((c-1) x a)} matrix with the true effects of `V`, if it was generated.}
 #'   \item{\code{real_gamma}}{A \code{(g x (c-1) x a)} array with the true effects of `T`, if it was generated.}
+#'   \item{\code{beta_mask}, \code{gamma_mask}}{The default masks of [eim] for `V` and `T`, if they were generated.}
 #' }
 #'
 #' @references
@@ -278,6 +279,7 @@ simulate_election <- function(num_ballots,
     }
 
     # Return it as an eim object
+    toReturn <- .complete_masks(toReturn, "simulate_election")
     class(toReturn) <- "eim"
 
     return(toReturn)

@@ -13,21 +13,22 @@
         stop(caller, ": standard errors are not available for symmetric fits.")
     }
 
-    design <- .parametric_design(object)
+    .check_fitted_masks(object, caller)
+    design <- .parametric_design(object, caller)
     G <- ncol(design$W)
     C <- ncol(object$X)
-    gamma <- if (is.null(object$gamma)) array(0, c(G, C - 1L, 0L)) else object$gamma
-    theta_with_na <- .pack_theta(object$alpha, object$beta, gamma)
-    theta <- theta_with_na
-    theta[is.na(theta)] <- 0
+    gamma <- if (is.null(object[["gamma"]])) array(0, c(G, C - 1L, 0L)) else object[["gamma"]]
+    theta <- .pack_theta(object$alpha, object[["beta"]], gamma)
+    theta[!design$free] <- 0
 
+    # As in the design, the reference candidate is the last column of X
     list(
-        X = as.matrix(object$X),
+        X = as.matrix(design$X),
         W = as.matrix(design$W),
         V = as.matrix(design$V),
         T = if (is.null(design$T)) numeric(0) else design$T,
         theta = theta,
-        free = !is.na(theta_with_na),
+        free = design$free,
         G = G, C = C,
         design = design,
         method = object$method,
@@ -44,7 +45,7 @@
     design <- input$design
     .theta_names(
         .dim_labels(colnames(input$W), input$G, "g"),
-        .dim_labels(colnames(input$X), input$C, "c")[-input$C],
+        design$candidates[-input$C],
         .dim_labels(colnames(input$V), design$Av, "v"),
         .dim_labels(dimnames(design$T)[[3]], design$At, "t")
     )[input$free]
@@ -137,12 +138,14 @@
     # Parameters not estimated enter with zero variance
     vcov_full <- matrix(0, length(free), length(free))
     vcov_full[free, free] <- vcov_free
-    coefficients <- .named_coefficients(se_theta, design, input$X)
+    coefficients <- .named_coefficients(se_theta, design)
 
     delta <- DeltaMethodParametric(input$W, input$V, input$T, input$theta, input$C, vcov_full)
     dim_gcb <- list(colnames(input$W), colnames(input$X), rownames(input$X))
-    se_p <- array(sqrt(pmax(delta$var_p, 0)), dim(delta$var_p), dim_gcb)
+    candidates <- design$original_order
+    se_p <- array(sqrt(pmax(delta$var_p, 0)), dim(delta$var_p), dim_gcb)[, candidates, , drop = FALSE]
     se_p_bar <- matrix(sqrt(pmax(delta$var_p_bar, 0)), input$G, input$C, dimnames = dim_gcb[1:2])
+    se_p_bar <- se_p_bar[, candidates, drop = FALSE]
 
     se_q <- NULL
     se_z <- NULL
@@ -152,7 +155,7 @@
             input$X, input$W, input$V, input$T, input$theta, steps, input$method,
             input$monte_method, input$monte_error, input$monte_iter, input$adjust, vcov_full
         )
-        se_q <- array(sqrt(pmax(var_q, 0)), dim(var_q), dim_gcb)
+        se_q <- array(sqrt(pmax(var_q, 0)), dim(var_q), dim_gcb)[, candidates, , drop = FALSE]
         se_z <- se_q
         for (b in seq_len(nrow(input$W))) {
             se_z[, , b] <- se_z[, , b] * input$W[b, ]
@@ -246,7 +249,8 @@
 #'
 #' @return A list of class `eim_se` with the standard errors `alpha` `(G x (C-1))`, `beta` `((C-1) x A^v)`, `gamma`
 #'   `(G x (C-1) x A^t)`, `p` `(G x C x B)`, `p_bar` `(G x C)` and, with `local = TRUE`, `q` and `z` `(G x C x B)`.
-#'   `beta` is `NULL` without `V` and `gamma` is `NULL` without `T`, as in the fit. `p_bar` is the standard error of
+#'   `beta` is `NULL` without `V` and `gamma` is `NULL` without `T`, as in the fit. They are `NA` for the coefficients that
+#'   were not estimated, such as the ones fixed at zero by the masks of [run_em]. `p_bar` is the standard error of
 #'   \eqn{\bar p_{gc} = \sum_b w_{bg} p_{bgc} / \sum_b w_{bg}}. The list also has `vcov`, `A`, `theta`, the steps `h`,
 #'   and `diagnostics`: `score_norm` is \eqn{\lVert U(\hat\theta)\rVert}, `root_distance` the largest entry of
 #'   \eqn{|A^{-1}U|} in standard errors, `asymmetry` is \eqn{\lVert A - A^\top\rVert / \lVert A\rVert}, `units` counts

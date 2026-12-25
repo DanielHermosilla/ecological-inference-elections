@@ -27,7 +27,8 @@ conditional variability of \eqn{z_b} given \eqn{x_b}.}
 \value{
 A list of class \code{eim_se} with the standard errors \code{alpha} \verb{(G x (C-1))}, \code{beta} \verb{((C-1) x A^v)}, \code{gamma}
 \verb{(G x (C-1) x A^t)}, \code{p} \verb{(G x C x B)}, \code{p_bar} \verb{(G x C)} and, with \code{local = TRUE}, \code{q} and \code{z} \verb{(G x C x B)}.
-\code{beta} is \code{NULL} without \code{V} and \code{gamma} is \code{NULL} without \code{T}, as in the fit. \code{p_bar} is the standard error of
+\code{beta} is \code{NULL} without \code{V} and \code{gamma} is \code{NULL} without \code{T}, as in the fit. They are \code{NA} for the coefficients that
+were not estimated, such as the ones fixed at zero by the masks of \link{run_em}. \code{p_bar} is the standard error of
 \eqn{\bar p_{gc} = \sum_b w_{bg} p_{bgc} / \sum_b w_{bg}}. The list also has \code{vcov}, \code{A}, \code{theta}, the steps \code{h},
 and \code{diagnostics}: \code{score_norm} is \eqn{\lVert U(\hat\theta)\rVert}, \code{root_distance} the largest entry of
 \eqn{|A^{-1}U|} in standard errors, \code{asymmetry} is \eqn{\lVert A - A^\top\rVert / \lVert A\rVert}, \code{units} counts

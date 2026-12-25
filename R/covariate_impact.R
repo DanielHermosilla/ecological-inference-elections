@@ -10,17 +10,18 @@
     if (!.is_parametric(object) || is.null(object$alpha)) {
         stop("covariate_impact: it needs a parametric fit, computed with run_em() using 'V' or 'T'.")
     }
-    design <- .parametric_design(object)
+    .check_fitted_masks(object, "covariate_impact")
+    design <- .parametric_design(object, "covariate_impact")
     G <- ncol(design$W)
     C <- ncol(object$X)
-    gamma <- if (is.null(object$gamma)) array(0, c(G, C - 1L, 0L)) else object$gamma
+    gamma <- if (is.null(object[["gamma"]])) array(0, c(G, C - 1L, 0L)) else object[["gamma"]]
     if (design$Av + design$At == 0L) {
         stop("covariate_impact: the fit has no covariates.")
     }
-    theta_with_na <- .pack_theta(object$alpha, object$beta, gamma)
-    theta <- theta_with_na
-    theta[is.na(theta)] <- 0
+    theta <- .pack_theta(object$alpha, object[["beta"]], gamma)
+    theta[!design$free] <- 0
 
+    # As in the design, the reference candidate goes last. `original_order` undoes it in the output.
     list(
         W = as.matrix(design$W),
         V = as.matrix(design$V),
@@ -29,11 +30,12 @@
         constant = design$constant,
         parts = .unpack_theta(theta, G, C, design$Av, design$At),
         theta = theta,
-        free = !is.na(theta_with_na),
+        free = design$free,
         G = G, C = C, Av = design$Av, At = design$At,
         dim_phi = G + design$Av + G * design$At,
         groups = .dim_labels(colnames(design$W), G, "g"),
-        candidates = .dim_labels(colnames(object$X), C, "c"),
+        candidates = design$candidates,
+        original_order = design$original_order,
         covered = is.null(object$prob_inv) && is.null(object$symmetric_weight_method)
     )
 }
@@ -304,7 +306,8 @@
 }
 
 #' Restriction matrices of Step 6 for one covariate: `matters` (all its coefficients are zero) and `differs` (they are
-#' equal across groups). A coefficient that was not estimated gives no restriction.
+#' equal across groups). A coefficient that was not estimated gives no restriction by itself. If a mask fixes the effect on
+#' a candidate at zero in some group, the effects are equal across groups only when the estimated ones are zero as well.
 #' @noRd
 .impact_restrictions <- function(input, source, index) {
     d <- length(input$theta)
@@ -319,16 +322,21 @@
     }
     if (source == "V") {
         positions <- (seq_len(Cm1) - 1L) * input$dim_phi + input$G + index
+        positions <- positions[input$free[positions]]
         return(list(matters = to_matrix(lapply(positions, restriction, signs = 1)), differs = NULL))
     }
 
     gamma_position <- function(g, c) {
         (c - 1L) * input$dim_phi + input$G + input$Av + (g - 1L) * input$At + index
     }
-    estimated <- which(!input$constant[, index])
+    varies <- which(!input$constant[, index])
     matters <- list()
     differs <- list()
     for (c in seq_len(Cm1)) {
+        estimated <- varies[input$free[gamma_position(varies, c)]]
+        if (length(estimated) > 0L && length(estimated) < length(varies)) {
+            differs[[length(differs) + 1L]] <- restriction(gamma_position(estimated[1L], c), 1)
+        }
         for (g in estimated) {
             matters[[length(matters) + 1L]] <- restriction(gamma_position(g, c), 1)
         }
@@ -403,7 +411,9 @@
 #' \eqn{g} and \eqn{c}, with \eqn{G(C-1)} degrees of freedom; in case 1, \eqn{H_0: \beta_{ca} = 0}, with \eqn{C-1}.
 #' *Does it differ across groups?* In cases 2 and 3, \eqn{H_0: \gamma_{gca} = \gamma_{1ca}}, with \eqn{(G-1)(C-1)}
 #' degrees of freedom; in case 1 it is `NA`, since the model imposes equality. In case 3 the test compares with case 1,
-#' and in case 2 with a common coefficient on \eqn{t_{bga}}; `tests$differs_compares` says which.
+#' and in case 2 with a common coefficient on \eqn{t_{bga}}; `tests$differs_compares` says which. The coefficients fixed at
+#' zero by the masks of [run_em] are not tested, which reduces the degrees of freedom. If a mask fixes the effect in some
+#' groups only, the effects are equal across groups when the estimated ones are zero as well.
 #'
 #' A symmetric fit returns the point estimates of the forward direction with a warning, and `NA` in whatever depends
 #' on the variance unless `vcov` is given. The function uses the `W`, `V` and `T` of the fit,
@@ -541,6 +551,11 @@ covariate_impact <- function(object, covariates = NULL, delta = NULL, estimator 
             stringsAsFactors = FALSE
         )
     }
+
+    impact <- impact[, input$original_order, , drop = FALSE]
+    se <- se[, input$original_order, , drop = FALSE]
+    by_candidate <- by_candidate[input$original_order, , drop = FALSE]
+    se_by_candidate <- se_by_candidate[input$original_order, , drop = FALSE]
 
     names(table)[names(table) == "name"] <- "covariate"
     table$index <- NULL

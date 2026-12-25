@@ -97,7 +97,9 @@ tests any other linear restriction. \emph{Does it matter?} In cases 2 and 3, \eq
 \eqn{g} and \eqn{c}, with \eqn{G(C-1)} degrees of freedom; in case 1, \eqn{H_0: \beta_{ca} = 0}, with \eqn{C-1}.
 \emph{Does it differ across groups?} In cases 2 and 3, \eqn{H_0: \gamma_{gca} = \gamma_{1ca}}, with \eqn{(G-1)(C-1)}
 degrees of freedom; in case 1 it is \code{NA}, since the model imposes equality. In case 3 the test compares with case 1,
-and in case 2 with a common coefficient on \eqn{t_{bga}}; \code{tests$differs_compares} says which.
+and in case 2 with a common coefficient on \eqn{t_{bga}}; \code{tests$differs_compares} says which. The coefficients fixed at
+zero by the masks of \link{run_em} are not tested, which reduces the degrees of freedom. If a mask fixes the effect in some
+groups only, the effects are equal across groups when the estimated ones are zero as well.
 
 A symmetric fit returns the point estimates of the forward direction with a warning, and \code{NA} in whatever depends
 on the variance unless \code{vcov} is given. The function uses the \code{W}, \code{V} and \code{T} of the fit,

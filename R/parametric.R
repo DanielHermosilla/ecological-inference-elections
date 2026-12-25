@@ -5,7 +5,8 @@
 #
 # with the last candidate as reference. The C code works on one vector theta = (phi_1, ..., phi_{C-1}), where
 # phi_c = (alpha_1c..alpha_Gc, beta_c1..beta_cAv, gamma_1c1..gamma_1cAt, ..., gamma_Gc1..gamma_GcAt), so that
-# eta_bgc = m_bg' phi_c with m_bg = (e_g, v_b, e_g (x) t_bg).
+# eta_bgc = m_bg' phi_c with m_bg = (e_g, v_b, e_g (x) t_bg). If the masks choose another reference (see masks.R),
+# `.parametric_design()` moves that candidate to the end of X and the results return to the original order.
 
 #' Whether an object has covariates. 
 #' Note: We use `[[` to avoid the partial match of `object$T` with `T_agg`.
@@ -99,6 +100,9 @@
     if (!is.numeric(theta) || any(!is.finite(theta))) {
         stop(caller, ": the starting values must be finite numbers.")
     }
+    if (any(beta[!design$beta_mask] != 0) || any(gamma[!design$gamma_mask] != 0)) {
+        stop(caller, ": the starting values must be zero for the coefficients that the masks fix at zero.")
+    }
     as.double(theta)
 }
 
@@ -130,6 +134,16 @@
     # Each column is repeated G times in a row, since the array is filled by ballot box, then group, then covariate
     values <- c(previous, V[, rep(moved, each = G)])
     names <- c(.dim_labels(dimnames(previous)[[3]], At, "t"), colnames(V)[moved])
+    # The masks of the object go with the covariates. In gamma_mask, (g x c x a) is filled in the same way.
+    if (!is.null(object[["beta_mask"]]) || !is.null(object[["gamma_mask"]])) {
+        object <- .complete_masks(object, caller)
+        mask <- unname(object[["beta_mask"]])
+        object[["gamma_mask"]] <- array(
+            c(object[["gamma_mask"]], mask[rep(seq_len(nrow(mask)), each = G), moved]),
+            c(G, nrow(mask), At + length(moved))
+        )
+        object[["beta_mask"]] <- if (length(moved) < ncol(V)) mask[, -moved, drop = FALSE]
+    }
     object[["T"]] <- array(
         values, c(B, G, At + length(moved)),
         dimnames = list(rownames(object$W), colnames(object$W), make.unique(names))
@@ -219,9 +233,13 @@
 #' Columns of `T` that do not vary within a group are set to zero. Their gradient and their row of the Hessian are then
 #' zero, so the damped Newton step leaves `gamma_gca` at its starting value  (it is reported as `NA`).
 #'
+#' The candidates of `X`, `candidates`, `beta_mask`, `gamma_mask` and `free` have the reference at the end.
+#' `original_order` undoes it.
+#'
 #' TODO: Evaluate if we should add a warning regarding a constant t column. This is really straightforward. 
 #' @noRd
-.parametric_design <- function(object) {
+.parametric_design <- function(object, caller = "run_em") {
+    object <- .complete_masks(object, caller)
     is_aggregated <- !is.null(object$W_agg)
     W <- if (is_aggregated) object$W_agg else object$W
     T <- if (is_aggregated) object[["T_agg"]] else object[["T"]]
@@ -230,15 +248,44 @@
     for (a in seq_len(ncol(constant))) {
         T[, constant[, a], a] <- 0
     }
+
+    # The reference candidate goes last. Without a mask that changes it, the order does not change.
+    G <- ncol(W)
+    C <- ncol(object$X)
+    reference <- .reference_candidate(object)
+    order <- c(seq_len(C)[-reference], reference)
+    estimated <- order[-C]
+    beta_mask <- object[["beta_mask"]]
+    beta_mask <- if (is.null(beta_mask)) matrix(TRUE, C - 1L, 0L) else beta_mask[estimated, , drop = FALSE]
+    gamma_mask <- object[["gamma_mask"]]
+    if (is.null(gamma_mask)) {
+        gamma_mask <- array(TRUE, c(G, C - 1L, 0L))
+    } else {
+        if (is_aggregated) gamma_mask <- .aggregate_gamma_mask(gamma_mask, object$group_agg, caller)
+        gamma_mask <- gamma_mask[, estimated, , drop = FALSE]
+    }
+    varies <- aperm(array(!constant, c(G, ncol(constant), C - 1L)), c(1L, 3L, 2L))
+
     # Paper notation:
     # Av: Number of ballot-box level covariates
     # At: Number of group-level covariates
-    list(W = W, V = V, T = T, constant = constant, Av = ncol(V), At = ncol(constant))
+    list(
+        X = object$X[, order, drop = FALSE], W = W, V = V, T = T, constant = constant, Av = ncol(V), At = ncol(constant),
+        reference = reference,
+        original_order = order(order),
+        candidates = .dim_labels(colnames(object$X), C, "c")[order],
+        beta_mask = beta_mask,
+        gamma_mask = gamma_mask,
+        # In the order of theta
+        free = as.logical(.pack_theta(matrix(TRUE, G, C - 1L), beta_mask, gamma_mask & varies)),
+        default_masks = reference == C && all(beta_mask) && all(gamma_mask)
+    )
 }
 
 #' Stops when a column of `V` and a slice of `T` are the same covariate up to location and scale.
 #'
-#' Its common effect in `V` would also be reproduced by the effects per group of `T`.
+#' Its common effect in `V` would also be reproduced by the effects per group of `T`. That does not happen if, for every
+#' candidate, the masks fix the common effect or the one of some group.
 #' @noRd
 .check_repeated_covariates <- function(design, caller) {
     if (design$At == 0L || design$Av == 0L) {
@@ -248,7 +295,9 @@
     for (a in seq_len(design$At)) {
         t_a <- design$T[cbind(pairs[, 1], pairs[, 2], a)]
         if (stats::sd(t_a) == 0) next
+        in_every_group <- apply(design$gamma_mask[, , a, drop = FALSE] | design$constant[, a], 2L, all)
         for (j in seq_len(design$Av)) {
+            if (!any(in_every_group & design$beta_mask[, j])) next
             v_j <- design$V[pairs[, 1], j]
             if (stats::sd(v_j) > 0 && abs(stats::cor(t_a, v_j)) > 1 - 1e-10) {
                 stop(
@@ -262,7 +311,7 @@
     invisible(NULL)
 }
 
-#' Matrix with rows `m_bg'` for the given `(b, g)` pairs, without the columns of `T` that are not estimated.
+#' Matrix with rows `m_bg'` for the given `(b, g)` pairs.
 #' Recall that the `m_bg` matrix is a matrix with all of the coefficients from the logit.
 #' @noRd
 .design_matrix <- function(design, pairs) {
@@ -275,8 +324,7 @@
     for (a in seq_len(At)) {
         t_block[cbind(seq_len(n), (pairs[, 2] - 1L) * At + a)] <- design$T[cbind(pairs[, 1], pairs[, 2], a)]
     }
-    M <- cbind(e_g, design$V[pairs[, 1], , drop = FALSE], t_block)
-    M[, c(rep(TRUE, G + design$Av), !as.vector(t(design$constant))), drop = FALSE]
+    cbind(e_g, design$V[pairs[, 1], , drop = FALSE], t_block)
 }
 
 #' Pairs `(b, g)` with `w_bg > 0` and a group size different from the other groups of the ballot box.
@@ -289,25 +337,36 @@
 }
 
 #' Ranks of the design matrix over every pair with voters and over the distinguishable ones.
+#'
+#' Only the columns of the estimated coefficients count. The masks can make them different for each candidate, and then
+#' the result is the one of the candidate with the worst condition.
 #' @noRd
 .design_ranks <- function(design) {
     M <- .design_matrix(design, which(unname(design$W) > 0, arr.ind = TRUE))
     M_L <- .design_matrix(design, .distinguishable_pairs(unname(design$W)))
-    list(
-        columns = ncol(M),
-        pairs = nrow(M),
-        distinguishable_pairs = nrow(M_L),
-        rank_M = qr(M)$rank,
-        rank_M_L = if (nrow(M_L) > 0L) qr(M_L)$rank else 0L
-    )
+    free <- matrix(design$free, ncol = length(design$candidates) - 1L)
+    ranks <- lapply(which(!duplicated(t(free))), function(c) {
+        keep <- free[, c]
+        list(
+            candidate = design$candidates[c],
+            columns = sum(keep),
+            pairs = nrow(M),
+            distinguishable_pairs = nrow(M_L),
+            rank_M = qr(M[, keep, drop = FALSE])$rank,
+            rank_M_L = if (nrow(M_L) > 0L) qr(M_L[, keep, drop = FALSE])$rank else 0L
+        )
+    })
+    severity <- vapply(ranks, function(r) (r$rank_M < r$columns) * 2 + (r$rank_M_L < r$columns), numeric(1))
+    ranks[[which.max(severity)]]
 }
 
 #' Checks the covariates before the estimation and warns when the parameters may not be identified.
 #' @noRd
 .validate_design <- function(design, caller) {
     .check_repeated_covariates(design, caller)
-    if (any(design$constant)) {
-        where <- which(design$constant, arr.ind = TRUE, useNames = FALSE)
+    not_estimated <- design$constant & apply(design$gamma_mask, c(1L, 3L), any)
+    if (any(not_estimated)) {
+        where <- which(unname(not_estimated), arr.ind = TRUE, useNames = FALSE)
         warning(
             caller, ": 'T' does not vary across ballot boxes for ",
             paste(sprintf(
@@ -319,10 +378,11 @@
         )
     }
     ranks <- .design_ranks(design)
+    of_whom <- if (design$default_masks) "coefficients per candidate" else paste("coefficients of candidate", ranks$candidate)
     if (ranks$rank_M < ranks$columns) {
         warning(
             caller, ": the covariates are collinear, among themselves or with the group effects (rank ", ranks$rank_M,
-            " for ", ranks$columns, " coefficients per candidate). Different coefficients give the same probabilities, ",
+            " for ", ranks$columns, " ", of_whom, "). Different coefficients give the same probabilities, ",
             "so the probabilities can be used but the coefficients should not be interpreted.",
             call. = FALSE
         )
@@ -330,7 +390,7 @@
         warning(
             caller, ": the coefficients may not be identified, because too many ballot boxes have groups of the same ",
             "size, which can swap their probabilities without changing the likelihood (rank ", ranks$rank_M_L,
-            " for ", ranks$columns, " coefficients per candidate over the groups whose size is not repeated).",
+            " for ", ranks$columns, " ", of_whom, " over the groups whose size is not repeated).",
             call. = FALSE
         )
     }
@@ -339,12 +399,17 @@
 
 #' Splits theta into `alpha`, `beta` and `gamma`, with names.
 #'
-#' `beta` is NULL without `V` and `gamma` is NULL without `T`. The entries of `gamma` that are not estimated are NA. With
-#' `reverse`, the rows are the candidates and the last group is the reference.
+#' `beta` is NULL without `V` and `gamma` is NULL without `T`. The entries of `gamma` whose covariate does not vary are
+#' NA. With `reverse`, the rows are the candidates and the last group is the reference. If the reference is not the last
+#' candidate, the others get names even when `X` has none.
 #' @noRd
-.named_coefficients <- function(theta, design, X, reverse = FALSE) {
-    labels <- list(colnames(design$W), colnames(X))
-    sizes <- c(ncol(design$W), ncol(X))
+.named_coefficients <- function(theta, design, reverse = FALSE) {
+    candidates <- colnames(design$X)
+    if (is.null(candidates) && design$reference < ncol(design$X)) {
+        candidates <- design$candidates
+    }
+    labels <- list(colnames(design$W), candidates)
+    sizes <- c(ncol(design$W), ncol(design$X))
     if (reverse) {
         labels <- rev(labels)
         sizes <- rev(sizes)
@@ -363,7 +428,7 @@
             if (reverse) {
                 parts$gamma[, design$constant[-sizes[2], a], a] <- NA_real_
             } else {
-                parts$gamma[design$constant[, a], , a] <- NA_real_
+                parts$gamma[, , a][design$constant[, a] & design$gamma_mask[, , a]] <- NA_real_
             }
         }
         dimnames(parts$gamma) <- list(labels[[1]], kept, dimnames(design$T)[[3]])

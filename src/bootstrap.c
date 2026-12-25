@@ -139,7 +139,7 @@ Matrix standardDeviations(Matrix *bootstrapResults, Matrix *sumMatrix, int total
 }
 
 void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, const Matrix *T, const Matrix *theta,
-                         int bootiter, const int maxiter, const double maxtime, const double ll_threshold,
+                         const int *free_theta, int bootiter, const int maxiter, const double maxtime, const double ll_threshold,
                          const double param_threshold, const char *parametric_convergence, const int maxnewton,
                          const bool verbose, Matrix *sdTheta, Matrix *sdThetaInv, const char *adjust_prob_cond_method,
                          bool adjust_prob_cond_every, const char *q_method, bool symmetric,
@@ -245,7 +245,7 @@ sampling:
         else
         {
             finalProb = EM_Algorithm(
-                &iterX, &iterW, &iterV, iterT_ptr, &thetaR, maxiter, maxtime, ll_threshold, param_threshold,
+                &iterX, &iterW, &iterV, iterT_ptr, &thetaR, free_theta, maxiter, maxtime, ll_threshold, param_threshold,
                 parametric_convergence, maxnewton, false, &elapsed, &total_iter, NULL, &log_likelihood, NULL, NULL,
                 adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL, false);
 
@@ -253,7 +253,7 @@ sampling:
             {
                 thetaInvR = createMatrix(theta_inv_size, 1);
                 finalProbInv = EM_Algorithm(
-                    &iterW, &iterX, &iterV, iterT_ptr, &thetaInvR, maxiter, maxtime, ll_threshold,
+                    &iterW, &iterX, &iterV, iterT_ptr, &thetaInvR, NULL, maxiter, maxtime, ll_threshold,
                     param_threshold, parametric_convergence, maxnewton, false, &elapsed, &total_iter, NULL,
                     &log_likelihood, NULL, NULL,
                     adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL, true);

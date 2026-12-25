@@ -11,7 +11,9 @@ eim(
   V = NULL,
   json_path = NULL,
   T = NULL,
-  V_by_group = NULL
+  V_by_group = NULL,
+  beta_mask = NULL,
+  gamma_mask = NULL
 )
 }
 \arguments{
@@ -26,6 +28,10 @@ eim(
 \item{T}{Optional \verb{(b x g x a)} array with the attributes of each group in each ballot box. Each one has a different effect for each group. This is only used for parametric models.}
 
 \item{V_by_group}{Optional selection of the columns of \code{V} that have a different effect for each group, instead of a common one: their names, their numbers, or \code{TRUE} for all of them. They are moved from \code{V} to \code{T}, with the same value for every group.}
+
+\item{beta_mask}{Optional logical \verb{(c x a)} matrix that marks which coefficients of \code{V} are estimated, with one row for every candidate. \code{FALSE} fixes a coefficient at zero, and the candidate with every entry \code{FALSE} is the reference of the model. By default, only the last candidate is \code{FALSE}. See the section \strong{Masks} in \link{run_em}.}
+
+\item{gamma_mask}{The same for the coefficients of \code{T}, after moving the columns in \code{V_by_group}: a logical \verb{(g x c x a)} array, or a \verb{(c x a)} matrix that is used for every group.}
 }
 \value{
 A list of class \code{eim} containing:
@@ -34,6 +40,7 @@ A list of class \code{eim} containing:
 \item{\code{W}}{The group votes matrix \code{(b x g)}.}
 \item{\code{V}}{The parametric covariates matrix \code{(b x a)}, when provided, without the columns in \code{V_by_group}.}
 \item{\code{T}}{The array with the covariates of each group \code{(b x g x a)}, when provided, followed by the columns of \code{V} in \code{V_by_group}.}
+\item{\code{beta_mask}, \code{gamma_mask}}{With \code{V} and \code{T}, respectively, the masks of their coefficients. They can be edited before calling \link{run_em}.}
 }
 }
 \description{

@@ -302,7 +302,7 @@
 #' Validate the 'eim' object JSON path
 #'
 #' @param json_path A path to a JSON file containing `"X"` and `"W"`.
-#' @return A list with the `"X"` and `"W"` matrix (and `"V"` and `"T"` if provided). Stops execution if validation fails.
+#' @return A list with the `"X"` and `"W"` matrix (and `"V"`, `"T"` and the masks if provided). Stops execution if validation fails.
 #' @noRd
 .validate_json_eim <- function(json_path) {
     if (!file.exists(json_path)) {
@@ -335,6 +335,9 @@
     if ("T" %in% names(data) && !is.null(data[["T"]])) {
         result$T <- data[["T"]]
     }
+
+    result$beta_mask <- data[["beta_mask"]]
+    result$gamma_mask <- data[["gamma_mask"]]
 
     result
 }
@@ -561,6 +564,7 @@
 #' @param V Optional attribute matrix for the parametric model.
 #' @param T Optional array of attributes per group for the parametric model.
 #' @param V_by_group Optional selection of the columns of `V` with one effect per group.
+#' @param beta_mask,gamma_mask Optional masks of the coefficients to estimate.
 #' @param json_path Optional JSON path used to build the object.
 #' @param scale_factor Numeric scaling factor applied to `X` and `W`.
 #' @param method Character string with the selected EM method.
@@ -574,6 +578,8 @@
                                    V,
                                    T,
                                    V_by_group,
+                                   beta_mask,
+                                   gamma_mask,
                                    json_path,
                                    scale_factor,
                                    method,
@@ -593,6 +599,7 @@
         object$T <- T
     }
     object <- .move_to_groups(object, V_by_group, "run_em")
+    object <- .set_masks(object, beta_mask, gamma_mask, "run_em")
 
     if (scale_factor != 1) {
         object$X <- round(object$X / scale_factor)
@@ -690,6 +697,9 @@
 #' @noRd
 .run_em_assign_parametric_results <- function(object, resulting_values, design, control) {
     dimnames_3d <- .run_em_dimnames(object, design$W)
+    for (name in c("prob", "cond_prob", "expected_outcome")) {
+        resulting_values[[name]] <- resulting_values[[name]][, design$original_order, , drop = FALSE]
+    }
 
     object$prob <- resulting_values$prob
     dimnames(object$prob) <- dimnames_3d
@@ -698,10 +708,11 @@
     object$expected_outcome <- resulting_values$expected_outcome
     dimnames(object$expected_outcome) <- dimnames_3d
 
-    coefficients <- .named_coefficients(resulting_values$theta, design, object$X)
+    coefficients <- .named_coefficients(resulting_values$theta, design)
     object$alpha <- coefficients$alpha
     object$beta <- coefficients$beta
     object$gamma <- coefficients$gamma
+    object$fitted_masks <- Filter(Negate(is.null), unclass(object)[c("beta_mask", "gamma_mask")])
 
     object$iterations <- as.numeric(resulting_values$iter)
     object$logLik <- as.numeric(resulting_values$logLik)
@@ -730,7 +741,7 @@
 #' @return The symmetric parametric `eim` object.
 #' @noRd
 .run_em_apply_parametric_symmetry <- function(object, inverse, design) {
-    coefficients <- .named_coefficients(inverse$theta, design, object$X, reverse = TRUE)
+    coefficients <- .named_coefficients(inverse$theta, design, reverse = TRUE)
     object$alpha_inv <- coefficients$alpha
     object$beta_inv <- coefficients$beta
     object$gamma_inv <- coefficients$gamma
@@ -1047,34 +1058,34 @@
         object$mvncdf_error <- control$mvncdf_error
     }
 
-    design <- .parametric_design(object)
+    design <- .parametric_design(object, "run_em")
+    .check_symmetric_masks(design, control$symmetric, "run_em")
     theta <- .initial_theta(
         control$alpha_init, control$beta_init, control$gamma_init, design, ncol(object$X), "run_em"
     )
     .validate_design(design, "run_em")
 
     # The covariates of T belong to the groups, which are the columns in the reverse direction
-    fit <- function(algorithm, X, W, theta, ...) {
+    fit <- function(algorithm, X, W, ...) {
         algorithm(
             as.matrix(X),
             as.matrix(W),
             as.matrix(design$V),
             if (is.null(design$T)) numeric(0) else design$T,
-            theta,
-            control$maxiter,
-            control$maxtime,
-            control$ll_threshold,
-            control$param_threshold,
-            control$parametric_convergence,
-            control$maxnewton,
-            control$verbose,
-            control$adjust_prob_cond_method,
-            control$adjust_prob_cond_every,
-            control$method,
-            if (!is.null(object$mvncdf_method)) object$mvncdf_method else "genz",
-            as.numeric(if (!is.null(object$mvncdf_error)) object$mvncdf_error else 1e-3),
-            as.integer(if (!is.null(object$mvncdf_samples)) object$mvncdf_samples else 5000),
-            ...
+            ...,
+            maximum_iterations = control$maxiter,
+            maximum_seconds = control$maxtime,
+            log_stopping_threshold = control$ll_threshold,
+            param_threshold = control$param_threshold,
+            parametric_convergence = control$parametric_convergence,
+            maximum_newton = control$maxnewton,
+            verbose = control$verbose,
+            LP_method = control$adjust_prob_cond_method,
+            project_every = control$adjust_prob_cond_every,
+            em_method = control$method,
+            monte_method = if (!is.null(object$mvncdf_method)) object$mvncdf_method else "genz",
+            monte_error = as.numeric(if (!is.null(object$mvncdf_error)) object$mvncdf_error else 1e-3),
+            monte_iter = as.integer(if (!is.null(object$mvncdf_samples)) object$mvncdf_samples else 5000)
         )
     }
 
@@ -1083,12 +1094,15 @@
     object$gamma_inv <- NULL
 
     if (isTRUE(control$symmetric) && identical(control$symmetric_weight_method, "joint")) {
-        resulting_values <- fit(EMAlgorithmParametricSymmetric, object$X, design$W, theta)
+        resulting_values <- fit(EMAlgorithmParametricSymmetric, design$X, design$W, theta = theta)
         object <- .run_em_assign_parametric_results(object, resulting_values, design, control)
         return(.run_em_finalize_joint(object))
     }
 
-    resulting_values <- fit(EMAlgorithmParametric, object$X, design$W, theta, reverse = FALSE)
+    resulting_values <- fit(
+        EMAlgorithmParametric, design$X, design$W,
+        theta = theta, free_theta = design$free, reverse = FALSE
+    )
     object <- .run_em_assign_parametric_results(object, resulting_values, design, control)
     if (!control$symmetric) {
         return(object)
@@ -1099,7 +1113,10 @@
         set.seed(control$all_params$seed)
     }
     theta_inv <- numeric((ncol(design$W) - 1L) * (ncol(object$X) * (1L + design$At) + design$Av))
-    inverse <- fit(EMAlgorithmParametric, design$W, object$X, theta_inv, reverse = TRUE)
+    inverse <- fit(
+        EMAlgorithmParametric, design$W, design$X,
+        theta = theta_inv, free_theta = rep(TRUE, length(theta_inv)), reverse = TRUE
+    )
     .run_em_apply_parametric_symmetry(object, inverse, design)
 }
 

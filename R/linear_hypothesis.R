@@ -106,8 +106,9 @@
 #'   \item `gamma[g,c,a]`, the effect of covariate `a` of `T` on candidate `c` in group `g`.
 #' }
 #' The labels are the column names of `W` (groups), `X` (candidates), `V` and the third dimension of `T`. Without
-#' names they are `g1, g2, ...`, `c1, c2, ...`, `v1, ...` and `t1, ...`. The last candidate is the reference of the
-#' model and has no coefficients, and a `gamma` that was not estimated (`NA` in `object$gamma`) is not listed.
+#' names they are `g1, g2, ...`, `c1, c2, ...`, `v1, ...` and `t1, ...`. The reference candidate, the last one unless the
+#' masks of [run_em] change it, has no coefficients. The coefficients that were not estimated are not listed: the ones
+#' fixed at zero by a mask and the `NA` in `object$gamma`.
 #'
 #' @section Writing R:
 #' The same hypothesis can be written in several ways. As an example, we will use the `left` and `centre` candidates

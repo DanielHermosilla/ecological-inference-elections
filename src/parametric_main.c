@@ -97,6 +97,7 @@ void init_EMBuffers(EMBuffers *buf, int B, int G, int C, const Matrix *V, const 
     buf->reverse = reverse;
     buf->V = V;
     buf->T = T;
+    buf->free_theta = NULL;
 
     // Parameters, they start at zero
     buf->theta = (double *)Calloc(buf->D, double);
@@ -704,10 +705,15 @@ static void compute_gradient(const Matrix *W, EMBuffers *buf)
             }
         }
     }
+    if (buf->free_theta != NULL)
+        for (int j = 0; j < buf->D; ++j)
+            if (!buf->free_theta[j])
+                buf->gvec[j] = 0.0;
 }
 
 // Minus the Hessian: the block (c, c') is sum_bg w_bg p_bgc (1{c = c'} - p_bgc') m_bg m_bg'. buf->prob must be up to
-// date. In the reverse direction m_bg differs across columns, so each column keeps its own values.
+// date. In the reverse direction m_bg differs across columns, so each column keeps its own values. The rows and columns of
+// the fixed coefficients are zero, as their gradient, so the damped Newton step does not move them.
 void compute_hessian(const Matrix *W, EMBuffers *buf)
 {
     const int Cminus1 = buf->C - 1;
@@ -741,6 +747,11 @@ void compute_hessian(const Matrix *W, EMBuffers *buf)
             }
         }
     }
+    if (buf->free_theta != NULL)
+        for (int j = 0; j < buf->D; ++j)
+            for (int i = 0; i < buf->D; ++i)
+                if (!buf->free_theta[i] || !buf->free_theta[j])
+                    MATRIX_AT(buf->H, i, j) = 0.0;
 }
 
 // Scale of each coefficient: max(1, sum_bg w_bg |m_bgj|), the size of its gradient when every residual is one
@@ -1093,8 +1104,8 @@ static void print_final_newton(const char *direction, const NewtonResult *result
             result->updates, result->updates == 1 ? "" : "s", result->final_gradient, result->converged ? "yes" : "no");
 }
 
-Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int maxiter,
-                     const double maxtime, const double ll_threshold, const double param_threshold,
+Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int *free_theta,
+                     const int maxiter, const double maxtime, const double ll_threshold, const double param_threshold,
                      const char *parametric_convergence, const int maxnewton, const bool verbose,
                      double *out_elapsed, int *total_iterations, int *finish_id, double *logLikelihood, Matrix **out_q,
                      Matrix **out_expected, const char *adjust_prob_cond_method, bool adjust_prob_cond_every,
@@ -1107,6 +1118,7 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, 
     // Initialize buffers
     EMBuffers buf;
     init_EMBuffers(&buf, B, G, C, V, T, reverse);
+    buf.free_theta = free_theta;
     memcpy(buf.theta, theta->data, (size_t)buf.D * sizeof(double));
     Matrix X_exact = (Matrix){0};
     EMContext *exact_ctx = NULL;

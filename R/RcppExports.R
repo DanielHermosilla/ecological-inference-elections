@@ -13,16 +13,16 @@ bootstrapAlg <- function(candidate_matrix, group_matrix, nboot, em_method, proba
     .Call(`_fastei_bootstrapAlg`, candidate_matrix, group_matrix, nboot, em_method, probability_method, maximum_iterations, maximum_seconds, stopping_threshold, log_stopping_threshold, compute_ll, verbose, step_size, samples, monte_method, monte_error, monte_iter, miniterations, LP_method, project_every, initial_probabilities, symmetric, symmetric_weight_method)
 }
 
-EMAlgorithmParametric <- function(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, maximum_iterations, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, monte_method, monte_error, monte_iter, reverse) {
-    .Call(`_fastei_EMAlgorithmParametric`, candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, maximum_iterations, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, monte_method, monte_error, monte_iter, reverse)
+EMAlgorithmParametric <- function(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, free_theta, maximum_iterations, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, monte_method, monte_error, monte_iter, reverse) {
+    .Call(`_fastei_EMAlgorithmParametric`, candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, free_theta, maximum_iterations, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, monte_method, monte_error, monte_iter, reverse)
 }
 
 EMAlgorithmParametricSymmetric <- function(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, maximum_iterations, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, monte_method, monte_error, monte_iter) {
     .Call(`_fastei_EMAlgorithmParametricSymmetric`, candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, maximum_iterations, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, monte_method, monte_error, monte_iter)
 }
 
-bootstrapParametricAlg <- function(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, maximum_iterations, nboot, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, symmetric, symmetric_weight_method) {
-    .Call(`_fastei_bootstrapParametricAlg`, candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, maximum_iterations, nboot, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, symmetric, symmetric_weight_method)
+bootstrapParametricAlg <- function(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, free_theta, maximum_iterations, nboot, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, symmetric, symmetric_weight_method) {
+    .Call(`_fastei_bootstrapParametricAlg`, candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, free_theta, maximum_iterations, nboot, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, symmetric, symmetric_weight_method)
 }
 
 EStepParametric <- function(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, em_method, monte_method, monte_error, monte_iter, LP_method) {

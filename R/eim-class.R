@@ -18,6 +18,10 @@ library(jsonlite)
 #'
 #' @param V_by_group Optional selection of the columns of `V` that have a different effect for each group, instead of a common one: their names, their numbers, or `TRUE` for all of them. They are moved from `V` to `T`, with the same value for every group.
 #'
+#' @param beta_mask Optional logical `(c x a)` matrix that marks which coefficients of `V` are estimated, with one row for every candidate. `FALSE` fixes a coefficient at zero, and the candidate with every entry `FALSE` is the reference of the model. By default, only the last candidate is `FALSE`. See the section **Masks** in [run_em].
+#'
+#' @param gamma_mask The same for the coefficients of `T`, after moving the columns in `V_by_group`: a logical `(g x c x a)` array, or a `(c x a)` matrix that is used for every group.
+#'
 #' @details
 #' If `X` and `W` are directly supplied, they must match the
 #' dimensions of ballot boxes `(b)`. Alternatively, if `json_path` is provided, the function expects
@@ -36,6 +40,7 @@ library(jsonlite)
 #'   \item{\code{W}}{The group votes matrix \code{(b x g)}.}
 #'   \item{\code{V}}{The parametric covariates matrix \code{(b x a)}, when provided, without the columns in `V_by_group`.}
 #'   \item{\code{T}}{The array with the covariates of each group \code{(b x g x a)}, when provided, followed by the columns of `V` in `V_by_group`.}
+#'   \item{\code{beta_mask}, \code{gamma_mask}}{With `V` and `T`, respectively, the masks of their coefficients. They can be edited before calling [run_em].}
 #' }
 #'
 #' @note
@@ -109,7 +114,8 @@ library(jsonlite)
 #'
 #' @export
 #' @aliases eim()
-eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL, V_by_group = NULL) {
+eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL, V_by_group = NULL, beta_mask = NULL,
+                gamma_mask = NULL) {
     x_provided <- !is.null(X)
     w_provided <- !is.null(W)
     v_provided <- !is.null(V)
@@ -226,7 +232,12 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL, V_by_g
     if (length(extra_params) > 0) {
         obj <- c(obj, extra_params)
     }
+    if (json_provided) {
+        obj$beta_mask <- matrices$beta_mask
+        obj$gamma_mask <- matrices$gamma_mask
+    }
     obj <- .move_to_groups(obj, V_by_group, "eim")
+    obj <- .set_masks(obj, beta_mask, gamma_mask, "eim")
 
     class(obj) <- "eim"
     obj
@@ -354,8 +365,8 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL, V_by_g
 #'
 #' @section Covariates:
 #' With `V` or `T`, the probability that a voter of group `g` in ballot box `b` votes for candidate `c` is proportional to
-#' \eqn{\exp(\alpha_{gc} + \sum_a \beta_{ca} v_{ba} + \sum_a \gamma_{gca} t_{bga})}, with a zero exponent for the last
-#' candidate. Each covariate enters in one of three ways:
+#' \eqn{\exp(\alpha_{gc} + \sum_a \beta_{ca} v_{ba} + \sum_a \gamma_{gca} t_{bga})}, with a zero exponent for the reference
+#' candidate, which is the last one by default. Each covariate enters in one of three ways:
 #' \itemize{
 #'   \item A covariate of the ballot box with the same effect on every group: a column of `V`.
 #'   \item A covariate with its own value for each group, and one effect per group: a slice of `T`.
@@ -374,6 +385,39 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL, V_by_g
 #'     changing the likelihood, so the coefficients may not be identified.
 #' }
 #'
+#' @section Masks:
+#' The masks say which coefficients are estimated. [eim] stores them in the object, as `beta_mask` `(c x a)` for `V` and
+#' `gamma_mask` `(g x c x a)` for `T`. Both have every candidate, and by default only the last one is `FALSE`. They can be
+#' edited in the object or given as arguments, with the names of the candidates, groups and covariates or by position.
+#' For example, with a covariate in `T`:
+#' \preformatted{
+#' model <- eim(X, W, T = T)
+#'
+#' # The covariates do not affect centre, with respect to the reference
+#' model$gamma_mask[, "centre", ] <- FALSE
+#'
+#' # Now centre is the reference, instead of the last candidate, and every coefficient is estimated
+#' model$gamma_mask[, "right", ] <- TRUE
+#' run_em(model)
+#' }
+#' \itemize{
+#'   \item A `FALSE` coefficient is fixed at zero. Its standard error is `NA` and it is not in `vcov()`.
+#'   \item The reference is the candidate with every entry `FALSE`, and one is needed, since only the differences between
+#'     candidates are identified. If there are several, it is the last of them, and the others keep only their `alpha`.
+#'     `alpha`, `beta` and `gamma` do not include the reference.
+#'   \item With `V` and `T`, the reference must be the same in both masks. If only one of them is given as an argument and
+#'     the other fixes no coefficient, the other takes its reference.
+#' }
+#' If only the reference changes, the model is the same: the probabilities do not change, except for the tolerance of
+#' the algorithm, and the coefficients are differences with another candidate. That is not the case when other
+#' coefficients are fixed. A zero means that the covariate does not change the odds between that candidate and the
+#' reference, not that it has no effect on the probability of the candidate, so the restriction depends on the
+#' reference. The mask should be chosen before looking at the estimates: fixing at zero the coefficients that were not
+#' significant makes the remaining standard errors too small. [linear_hypothesis] tests whether they are zero.
+#'
+#' Symmetric fits only support the default masks. With `group_agg`, `gamma_mask` keeps the original groups, and the ones
+#' that are merged must have the same mask.
+#'
 #' @return
 #' The function returns an `eim` object with the function arguments and the following attributes:
 #' \describe{
@@ -388,9 +432,9 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL, V_by_g
 #' 	 \item{expected_outcome}{
 #'     A `(g x c x b)` 3d-array with the expected votes cast for each ballot-box.
 #'   }
-#'   \item{alpha}{If `V` or `T` is supplied, the `(g x (c-1))` matrix of group coefficients.}
-#'   \item{beta}{If `V` is supplied, the `((c-1) x a)` matrix with its coefficients.}
-#'   \item{gamma}{If `T` is supplied, the `(g x (c-1) x a)` array with its coefficients. It is `NA` for a group where the covariate does not vary across ballot boxes, since that effect cannot be separated from `alpha`.}
+#'   \item{alpha}{If `V` or `T` is supplied, the `(g x (c-1))` matrix of group coefficients, without the reference candidate.}
+#'   \item{beta}{If `V` is supplied, the `((c-1) x a)` matrix with its coefficients. The ones fixed by `beta_mask` are zero.}
+#'   \item{gamma}{If `T` is supplied, the `(g x (c-1) x a)` array with its coefficients. The ones fixed by `gamma_mask` are zero. It is `NA` for a group where the covariate does not vary across ballot boxes, since that effect cannot be separated from `alpha`.}
 #'   \item{logLik}{The reported log-likelihood. For a non-symmetric fit, with or without covariates,
 #'     it is evaluated at the returned probabilities.}
 #'   \item{iterations}{The total number of iterations performed by the EM algorithm.}
@@ -498,7 +542,10 @@ run_em <- function(object = NULL,
                    symmetric_weight_method = "joint",
                    T = NULL,
                    V_by_group = NULL,
-                   ...) {
+                   ...,
+                   beta_mask = NULL,
+                   gamma_mask = NULL) {
+    # The masks go after `...` so that `beta` and `gamma` still abbreviate `beta_init` and `gamma_init`
     base_call <- match.call()
     all_params <- lapply(as.list(match.call(expand.dots = TRUE)), eval, parent.frame())
     .validate_compute(all_params) # nolint
@@ -529,6 +576,8 @@ run_em <- function(object = NULL,
         V = V,
         T = T,
         V_by_group = V_by_group,
+        beta_mask = beta_mask,
+        gamma_mask = gamma_mask,
         json_path = json_path,
         scale_factor = scale_factor,
         method = method,
@@ -666,7 +715,9 @@ bootstrap <- function(object = NULL,
                       symmetric_weight_method = "joint",
                       T = NULL,
                       V_by_group = NULL,
-                      ...) {
+                      ...,
+                      beta_mask = NULL,
+                      gamma_mask = NULL) {
     # Retrieve the default values from run_em() as a list
     all_params <- lapply(as.list(match.call(expand.dots = TRUE)), eval, parent.frame())
     .validate_compute(all_params) # nolint # It would validate nboot too.
@@ -685,6 +736,7 @@ bootstrap <- function(object = NULL,
         object$T <- T
     }
     object <- .move_to_groups(object, V_by_group, "bootstrap")
+    object <- .set_masks(object, beta_mask, gamma_mask, "bootstrap")
 
     is_parametric <- .is_parametric(object)
 
@@ -761,7 +813,8 @@ bootstrap <- function(object = NULL,
         if (!is.null(seed)) set.seed(seed)
 
         object$T_agg <- .aggregate_group_covariates(object[["T"]], object$W, object$group_agg)
-        design <- .parametric_design(object)
+        design <- .parametric_design(object, "bootstrap")
+        .check_symmetric_masks(design, symmetric, "bootstrap")
         theta <- .initial_theta(
             all_params$alpha_init, all_params$beta_init, all_params$gamma_init,
             design, ncol(object$X), "bootstrap"
@@ -787,11 +840,12 @@ bootstrap <- function(object = NULL,
         }
 
         result <- bootstrapParametricAlg(
-            as.matrix(object$X),
+            as.matrix(design$X),
             as.matrix(design$W),
             as.matrix(design$V),
             if (is.null(design$T)) numeric(0) else design$T,
             theta,
+            design$free,
             as.integer(maxiter),
             as.integer(nboot),
             as.double(maxtime),
@@ -807,14 +861,15 @@ bootstrap <- function(object = NULL,
             as.character(symmetric_weight_method)
         )
 
-        deviations <- .named_coefficients(result$sd_theta, design, object$X)
+        result$sd_theta[!design$free] <- NA_real_
+        deviations <- .named_coefficients(result$sd_theta, design)
         object$sd_alpha <- deviations$alpha
         object$sd_beta <- deviations$beta
         object$sd_gamma <- deviations$gamma
 
         # Only with the directions estimated separately
         deviations_inv <- if (!is.null(result$sd_theta_inv)) {
-            .named_coefficients(result$sd_theta_inv, design, object$X, reverse = TRUE)
+            .named_coefficients(result$sd_theta_inv, design, reverse = TRUE)
         }
         object$sd_alpha_inv <- deviations_inv$alpha
         object$sd_beta_inv <- deviations_inv$beta
@@ -1040,7 +1095,14 @@ PCA <- function(object = NULL,
     colnames(scores) <- paste("PCA", seq_len(components))
     rownames(scores) <- rownames(Vmat)
 
+    # The components are other covariates, so of the masks only the reference candidate is kept
+    object <- .complete_masks(object, "PCA")
+    if (.unrestricted_reference(object[["beta_mask"]]) == 0L) {
+        warning("PCA: 'beta_mask' fixed effects of the original covariates at zero. It is reset for the components.")
+    }
+    reference <- .reference_candidate(object)
     object$V <- scores
+    object[["beta_mask"]] <- .default_mask(.mask_labels(object)[["beta_mask"]], reference)
     class(object) <- "eim"
     return(object)
 }

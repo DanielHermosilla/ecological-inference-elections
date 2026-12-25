@@ -33,6 +33,7 @@ extern "C"
         bool reverse; // Whether T belongs to the columns
         const Matrix *V; // B x Av, not owned
         const Matrix *T; // (B * groups) x At with t_bga in row b + B * g, not owned. NULL if At = 0
+        const int *free_theta; // Length D, zero for the coefficients fixed at their start, not owned. NULL if none is
 
         double *theta;   // length D
         Matrix *prob;    // length B, each G x C

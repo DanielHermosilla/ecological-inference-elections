@@ -59,12 +59,19 @@ print.eim <- function(x, ...) {
             print(object$alpha, drop = FALSE)
             cat("\n")
         }
-        if (!is.null(object$beta)) {
+        if (!is.null(object$alpha) && !is.null(object[["fitted_masks"]])) {
+            reference <- .reference_candidate(object[["fitted_masks"]])
+            if (reference < ncol(object$X)) {
+                cat("Reference candidate: ", .dim_labels(colnames(object$X), ncol(object$X), "c")[reference], "\n\n", sep = "")
+            }
+        }
+        # `[[` avoids the partial match with the masks before the fit
+        if (!is.null(object[["beta"]])) {
             cat("Estimated beta parameters [(c-1) x a]:\n")
             print(object$beta, drop = FALSE)
             cat("\n")
         }
-        if (!is.null(object$gamma)) {
+        if (!is.null(object[["gamma"]])) {
             cat("Estimated gamma parameters [g x (c-1) x a]:\n")
             print(object$gamma, drop = FALSE)
             cat("\n")
@@ -176,10 +183,10 @@ summary.eim <- function(object, ...) {
     if (!is.null(object$alpha)) {
         object_run_em_attr$alpha <- object$alpha
     }
-    if (!is.null(object$beta)) {
+    if (!is.null(object[["beta"]])) {
         object_run_em_attr$beta <- object$beta
     }
-    if (!is.null(object$gamma)) {
+    if (!is.null(object[["gamma"]])) {
         object_run_em_attr$gamma <- object$gamma
     }
 

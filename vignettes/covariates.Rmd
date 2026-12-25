@@ -28,7 +28,7 @@ p_{bgc}=
 \eta_{bgc}=\alpha_{gc}+\sum_{a}\beta_{ca}v_{ba}+\sum_{a}\gamma_{gca}t_{bga},
 $$
 
-where $\eta_{bgC}=0$ for the last candidate. There are two kinds of covariates: the matrix `V` contains covariates of the electoral unit, $v_{ba}$, whose effect is common to all groups, and the array `T` contains covariates of each group in each electoral unit, $t_{bga}$, with a different effect for each group. Either of them can be omitted.
+where $\eta_{bgC}=0$ for the last candidate, which is the reference by default. There are two kinds of covariates: the matrix `V` contains covariates of the electoral unit, $v_{ba}$, whose effect is common to all groups, and the array `T` contains covariates of each group in each electoral unit, $t_{bga}$, with a different effect for each group. Either of them can be omitted.
 
 The initial probabilities depend on the parameters `alpha`, `beta` and `gamma`, which are set to zero by default if not provided.
 
@@ -182,6 +182,53 @@ An effect per group requires $G(C-1)$ coefficients per covariate instead of $C-1
 tests <- covariate_impact(by_group, covariates = "income")$tests
 tests[, c("covariate", "differs_statistic", "differs_df", "differs_p_value")]
 ```
+
+### Choosing the coefficients and the reference candidate
+
+An effect per group adds many coefficients, and some of them may not be of interest. The masks `beta_mask` and `gamma_mask` tell which coefficients of `V` and `T` are estimated. `eim()` stores them in the object, with every candidate. In the following example there are three candidates, and `income` only affects the support for `left`:
+
+```{r}
+draw_votes <- function(voters, effect) {
+    t(sapply(seq_len(units), function(b) {
+        rmultinom(1, voters[b], c(exp(effect * V[b, "income"]), 1, 1))
+    }))
+}
+X <- draw_votes(W[, "young"], 0.8) + draw_votes(W[, "old"], -0.8)
+colnames(X) <- c("left", "centre", "right")
+
+model <- eim(X = X, W = W, V = V[, "income", drop = FALSE], V_by_group = TRUE)
+model$gamma_mask
+```
+
+`TRUE` is a coefficient to estimate and `FALSE` one fixed at zero. The reference is the candidate with every entry `FALSE`, which is `right` here. To leave out the coefficients of `centre`, its entries are set to `FALSE`:
+
+```{r}
+model$gamma_mask[, "centre", ] <- FALSE
+restricted <- run_em(model, param_threshold = 1e-8, adjust_prob_cond_method = "")
+restricted$gamma
+standard_errors(restricted)$gamma
+```
+
+Now both `centre` and `right` have every entry `FALSE`. In that case the last one is the reference, and `centre` keeps only its intercepts. Its zero coefficients mean that `income` does not change the odds between `centre` and `right`, although it changes the probability of both through `left`.
+
+If the entries of `right` are then set to `TRUE`, `centre` is the only candidate left with every entry `FALSE`, so it becomes the reference and no other coefficient is fixed:
+
+```{r}
+model$gamma_mask[, "right", ] <- TRUE
+new_reference <- run_em(model, param_threshold = 1e-8, adjust_prob_cond_method = "")
+new_reference$gamma
+```
+
+This is the same model as the one with the default mask. Its coefficients are differences with `centre` instead of `right`, and the probabilities do not change:
+
+```{r}
+model$gamma_mask <- NULL # The default mask
+default_reference <- run_em(model, param_threshold = 1e-8, adjust_prob_cond_method = "")
+default_reference$gamma
+max(abs(new_reference$prob - default_reference$prob))
+```
+
+In a model with both `V` and `T`, the reference has to be changed in the two masks. The masks should be chosen before looking at the estimates, since fixing at zero the coefficients that were not significant makes the remaining standard errors too small. The function `linear_hypothesis()` tests whether several coefficients are zero.
 
 ## Standard errors
 

@@ -410,7 +410,8 @@ static const char *parametricStoppingReason(int finish)
 // [[Rcpp::export]]
 Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
                                  Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
-                                 Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations,
+                                 Rcpp::NumericVector theta, Rcpp::LogicalVector free_theta,
+                                 Rcpp::IntegerVector maximum_iterations,
                                  Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold,
                                  Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
                                  Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose,
@@ -436,7 +437,7 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
     Matrix *condProbMat = NULL;
     Matrix *expectedMat = NULL;
     Matrix *finalProb = EM_Algorithm(
-        &data.X, &data.W, &data.V, data.T_ptr, &thetaR, maximum_iterations[0], maximum_seconds[0],
+        &data.X, &data.W, &data.V, data.T_ptr, &thetaR, LOGICAL(free_theta), maximum_iterations[0], maximum_seconds[0],
         log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(), maximum_newton[0], verbose[0],
         &elapsed, &total_iter, &finish, &logLikelihood, &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(),
         project_every[0], EMAlg.c_str(), &inputParams, reverse[0]);
@@ -519,8 +520,8 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
 // [[Rcpp::export]]
 Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
                                   Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
-                                  Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations,
-                                  Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds,
+                                  Rcpp::NumericVector theta, Rcpp::LogicalVector free_theta,
+                                  Rcpp::IntegerVector maximum_iterations, Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds,
                                   Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold,
                                   Rcpp::String parametric_convergence, Rcpp::IntegerVector maximum_newton,
                                   Rcpp::LogicalVector verbose, Rcpp::String LP_method,
@@ -537,8 +538,8 @@ Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::Nu
 
     Matrix sdTheta = {NULL, 0, 0};
     Matrix sdThetaInv = {NULL, 0, 0};
-    bootstrapParametric(&data.X, &data.W, &data.V, data.T_ptr, &thetaR, nboot[0], maximum_iterations[0],
-                        maximum_seconds[0], log_stopping_threshold[0], param_threshold[0],
+    bootstrapParametric(&data.X, &data.W, &data.V, data.T_ptr, &thetaR, LOGICAL(free_theta), nboot[0],
+                        maximum_iterations[0], maximum_seconds[0], log_stopping_threshold[0], param_threshold[0],
                         parametricConvergence.c_str(), maximum_newton[0], verbose[0], &sdTheta, &sdThetaInv,
                         adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(), symmetric[0],
                         symmetricWeightMethod.c_str());

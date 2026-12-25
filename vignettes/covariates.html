@@ -382,12 +382,12 @@ p_{bgc}=
 \eta_{bgc}=\alpha_{gc}+\sum_{a}\beta_{ca}v_{ba}+\sum_{a}\gamma_{gca}t_{bga},
 \]</span></p>
 <p>where <span class="math inline">\(\eta_{bgC}=0\)</span> for the last
-candidate. There are two kinds of covariates: the matrix <code>V</code>
-contains covariates of the electoral unit, <span class="math inline">\(v_{ba}\)</span>, whose effect is common to all
-groups, and the array <code>T</code> contains covariates of each group
-in each electoral unit, <span class="math inline">\(t_{bga}\)</span>,
-with a different effect for each group. Either of them can be
-omitted.</p>
+candidate, which is the reference by default. There are two kinds of
+covariates: the matrix <code>V</code> contains covariates of the
+electoral unit, <span class="math inline">\(v_{ba}\)</span>, whose
+effect is common to all groups, and the array <code>T</code> contains
+covariates of each group in each electoral unit, <span class="math inline">\(t_{bga}\)</span>, with a different effect for each
+group. Either of them can be omitted.</p>
 <p>The initial probabilities depend on the parameters
 <code>alpha</code>, <code>beta</code> and <code>gamma</code>, which are
 set to zero by default if not provided.</p>
@@ -613,6 +613,87 @@ groups:</p>
 <pre><code>##   covariate differs_statistic differs_df differs_p_value
 ## 1    income           406.535          1    2.081501e-90</code></pre>
 </div>
+<div id="choosing-the-coefficients-and-the-reference-candidate" class="section level3">
+<h3>Choosing the coefficients and the reference candidate</h3>
+<p>An effect per group adds many coefficients, and some of them may not
+be of interest. The masks <code>beta_mask</code> and
+<code>gamma_mask</code> tell which coefficients of <code>V</code> and
+<code>T</code> are estimated. <code>eim()</code> stores them in the
+object, with every candidate. In the following example there are three
+candidates, and <code>income</code> only affects the support for
+<code>left</code>:</p>
+<div class="sourceCode" id="cb26"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb26-1"><a href="#cb26-1" tabindex="-1"></a>draw_votes <span class="ot">&lt;-</span> <span class="cf">function</span>(voters, effect) {</span>
+<span id="cb26-2"><a href="#cb26-2" tabindex="-1"></a>    <span class="fu">t</span>(<span class="fu">sapply</span>(<span class="fu">seq_len</span>(units), <span class="cf">function</span>(b) {</span>
+<span id="cb26-3"><a href="#cb26-3" tabindex="-1"></a>        <span class="fu">rmultinom</span>(<span class="dv">1</span>, voters[b], <span class="fu">c</span>(<span class="fu">exp</span>(effect <span class="sc">*</span> V[b, <span class="st">&quot;income&quot;</span>]), <span class="dv">1</span>, <span class="dv">1</span>))</span>
+<span id="cb26-4"><a href="#cb26-4" tabindex="-1"></a>    }))</span>
+<span id="cb26-5"><a href="#cb26-5" tabindex="-1"></a>}</span>
+<span id="cb26-6"><a href="#cb26-6" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">draw_votes</span>(W[, <span class="st">&quot;young&quot;</span>], <span class="fl">0.8</span>) <span class="sc">+</span> <span class="fu">draw_votes</span>(W[, <span class="st">&quot;old&quot;</span>], <span class="sc">-</span><span class="fl">0.8</span>)</span>
+<span id="cb26-7"><a href="#cb26-7" tabindex="-1"></a><span class="fu">colnames</span>(X) <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;left&quot;</span>, <span class="st">&quot;centre&quot;</span>, <span class="st">&quot;right&quot;</span>)</span>
+<span id="cb26-8"><a href="#cb26-8" tabindex="-1"></a></span>
+<span id="cb26-9"><a href="#cb26-9" tabindex="-1"></a>model <span class="ot">&lt;-</span> <span class="fu">eim</span>(<span class="at">X =</span> X, <span class="at">W =</span> W, <span class="at">V =</span> V[, <span class="st">&quot;income&quot;</span>, <span class="at">drop =</span> <span class="cn">FALSE</span>], <span class="at">V_by_group =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb26-10"><a href="#cb26-10" tabindex="-1"></a>model<span class="sc">$</span>gamma_mask</span></code></pre></div>
+<pre><code>## , , income
+## 
+##       left centre right
+## young TRUE   TRUE FALSE
+## old   TRUE   TRUE FALSE</code></pre>
+<p><code>TRUE</code> is a coefficient to estimate and <code>FALSE</code>
+one fixed at zero. The reference is the candidate with every entry
+<code>FALSE</code>, which is <code>right</code> here. To leave out the
+coefficients of <code>centre</code>, its entries are set to
+<code>FALSE</code>:</p>
+<div class="sourceCode" id="cb28"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb28-1"><a href="#cb28-1" tabindex="-1"></a>model<span class="sc">$</span>gamma_mask[, <span class="st">&quot;centre&quot;</span>, ] <span class="ot">&lt;-</span> <span class="cn">FALSE</span></span>
+<span id="cb28-2"><a href="#cb28-2" tabindex="-1"></a>restricted <span class="ot">&lt;-</span> <span class="fu">run_em</span>(model, <span class="at">param_threshold =</span> <span class="fl">1e-8</span>, <span class="at">adjust_prob_cond_method =</span> <span class="st">&quot;&quot;</span>)</span>
+<span id="cb28-3"><a href="#cb28-3" tabindex="-1"></a>restricted<span class="sc">$</span>gamma</span></code></pre></div>
+<pre><code>## , , income
+## 
+##             left centre
+## young  0.7750961      0
+## old   -0.7090663      0</code></pre>
+<div class="sourceCode" id="cb30"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" tabindex="-1"></a><span class="fu">standard_errors</span>(restricted)<span class="sc">$</span>gamma</span></code></pre></div>
+<pre><code>## , , income
+## 
+##             left centre
+## young 0.04261083     NA
+## old   0.04225896     NA</code></pre>
+<p>Now both <code>centre</code> and <code>right</code> have every entry
+<code>FALSE</code>. In that case the last one is the reference, and
+<code>centre</code> keeps only its intercepts. Its zero coefficients
+mean that <code>income</code> does not change the odds between
+<code>centre</code> and <code>right</code>, although it changes the
+probability of both through <code>left</code>.</p>
+<p>If the entries of <code>right</code> are then set to
+<code>TRUE</code>, <code>centre</code> is the only candidate left with
+every entry <code>FALSE</code>, so it becomes the reference and no other
+coefficient is fixed:</p>
+<div class="sourceCode" id="cb32"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb32-1"><a href="#cb32-1" tabindex="-1"></a>model<span class="sc">$</span>gamma_mask[, <span class="st">&quot;right&quot;</span>, ] <span class="ot">&lt;-</span> <span class="cn">TRUE</span></span>
+<span id="cb32-2"><a href="#cb32-2" tabindex="-1"></a>new_reference <span class="ot">&lt;-</span> <span class="fu">run_em</span>(model, <span class="at">param_threshold =</span> <span class="fl">1e-8</span>, <span class="at">adjust_prob_cond_method =</span> <span class="st">&quot;&quot;</span>)</span>
+<span id="cb32-3"><a href="#cb32-3" tabindex="-1"></a>new_reference<span class="sc">$</span>gamma</span></code></pre></div>
+<pre><code>## , , income
+## 
+##             left       right
+## young  0.7977980  0.04302521
+## old   -0.7369007 -0.05399733</code></pre>
+<p>This is the same model as the one with the default mask. Its
+coefficients are differences with <code>centre</code> instead of
+<code>right</code>, and the probabilities do not change:</p>
+<div class="sourceCode" id="cb34"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb34-1"><a href="#cb34-1" tabindex="-1"></a>model<span class="sc">$</span>gamma_mask <span class="ot">&lt;-</span> <span class="cn">NULL</span> <span class="co"># The default mask</span></span>
+<span id="cb34-2"><a href="#cb34-2" tabindex="-1"></a>default_reference <span class="ot">&lt;-</span> <span class="fu">run_em</span>(model, <span class="at">param_threshold =</span> <span class="fl">1e-8</span>, <span class="at">adjust_prob_cond_method =</span> <span class="st">&quot;&quot;</span>)</span>
+<span id="cb34-3"><a href="#cb34-3" tabindex="-1"></a>default_reference<span class="sc">$</span>gamma</span></code></pre></div>
+<pre><code>## , , income
+## 
+##             left      centre
+## young  0.7547729 -0.04302529
+## old   -0.6829035  0.05399740</code></pre>
+<div class="sourceCode" id="cb36"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb36-1"><a href="#cb36-1" tabindex="-1"></a><span class="fu">max</span>(<span class="fu">abs</span>(new_reference<span class="sc">$</span>prob <span class="sc">-</span> default_reference<span class="sc">$</span>prob))</span></code></pre></div>
+<pre><code>## [1] 7.090868e-08</code></pre>
+<p>In a model with both <code>V</code> and <code>T</code>, the reference
+has to be changed in the two masks. The masks should be chosen before
+looking at the estimates, since fixing at zero the coefficients that
+were not significant makes the remaining standard errors too small. The
+function <code>linear_hypothesis()</code> tests whether several
+coefficients are zero.</p>
+</div>
 </div>
 <div id="standard-errors" class="section level2">
 <h2>Standard errors</h2>
@@ -627,15 +708,15 @@ its fixed point, so the model should be fitted with a strict
 probabilities to the margins
 (<code>adjust_prob_cond_method = &quot;&quot;</code>), the estimates are a fixed
 point of the EM:</p>
-<div class="sourceCode" id="cb26"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb26-1"><a href="#cb26-1" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">run_em</span>(group_election, <span class="at">param_threshold =</span> <span class="fl">1e-8</span>, <span class="at">adjust_prob_cond_method =</span> <span class="st">&quot;&quot;</span>)</span>
-<span id="cb26-2"><a href="#cb26-2" tabindex="-1"></a>se <span class="ot">&lt;-</span> <span class="fu">standard_errors</span>(fit)</span>
-<span id="cb26-3"><a href="#cb26-3" tabindex="-1"></a>se<span class="sc">$</span>gamma</span></code></pre></div>
+<div class="sourceCode" id="cb38"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb38-1"><a href="#cb38-1" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">run_em</span>(group_election, <span class="at">param_threshold =</span> <span class="fl">1e-8</span>, <span class="at">adjust_prob_cond_method =</span> <span class="st">&quot;&quot;</span>)</span>
+<span id="cb38-2"><a href="#cb38-2" tabindex="-1"></a>se <span class="ot">&lt;-</span> <span class="fu">standard_errors</span>(fit)</span>
+<span id="cb38-3"><a href="#cb38-3" tabindex="-1"></a>se<span class="sc">$</span>gamma</span></code></pre></div>
 <pre><code>## , , 1
 ## 
 ##            [,1]
 ## [1,] 0.04193262
 ## [2,] 0.02630333</code></pre>
-<div class="sourceCode" id="cb28"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb28-1"><a href="#cb28-1" tabindex="-1"></a>se<span class="sc">$</span>p_bar</span></code></pre></div>
+<div class="sourceCode" id="cb40"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb40-1"><a href="#cb40-1" tabindex="-1"></a>se<span class="sc">$</span>p_bar</span></code></pre></div>
 <pre><code>##             [,1]        [,2]
 ## [1,] 0.007075506 0.007075506
 ## [2,] 0.007420530 0.007420530</code></pre>
@@ -658,23 +739,23 @@ number of principal components to retain via the argument
 of explained variance using <code>sd_threshold</code>. The example below
 illustrates how PCA can be applied to the covariate matrix
 <code>V</code> in the simulated election:</p>
-<div class="sourceCode" id="cb30"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" tabindex="-1"></a>PCA_election <span class="ot">&lt;-</span> <span class="fu">PCA</span>(election, <span class="at">components =</span> <span class="dv">2</span>)</span>
-<span id="cb30-2"><a href="#cb30-2" tabindex="-1"></a><span class="fu">dim</span>(PCA_election<span class="sc">$</span>V)</span></code></pre></div>
+<div class="sourceCode" id="cb42"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb42-1"><a href="#cb42-1" tabindex="-1"></a>PCA_election <span class="ot">&lt;-</span> <span class="fu">PCA</span>(election, <span class="at">components =</span> <span class="dv">2</span>)</span>
+<span id="cb42-2"><a href="#cb42-2" tabindex="-1"></a><span class="fu">dim</span>(PCA_election<span class="sc">$</span>V)</span></code></pre></div>
 <pre><code>## [1] 500   2</code></pre>
 <p>As expected, the resulting covariate matrix contains only two
 columns, corresponding to the two retained principal components. The EM
 algorithm can then be run on this modified election object:</p>
-<div class="sourceCode" id="cb32"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb32-1"><a href="#cb32-1" tabindex="-1"></a>pca_result <span class="ot">&lt;-</span> <span class="fu">run_em</span>(PCA_election)</span>
-<span id="cb32-2"><a href="#cb32-2" tabindex="-1"></a>pca_global_probability <span class="ot">&lt;-</span> <span class="fu">global_prob</span>(pca_result<span class="sc">$</span>W, pca_result<span class="sc">$</span>prob)</span>
-<span id="cb32-3"><a href="#cb32-3" tabindex="-1"></a>pca_global_mae <span class="ot">&lt;-</span> <span class="fu">mean</span>(<span class="fu">abs</span>(pca_global_probability <span class="sc">-</span> real_global_probability))</span></code></pre></div>
+<div class="sourceCode" id="cb44"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb44-1"><a href="#cb44-1" tabindex="-1"></a>pca_result <span class="ot">&lt;-</span> <span class="fu">run_em</span>(PCA_election)</span>
+<span id="cb44-2"><a href="#cb44-2" tabindex="-1"></a>pca_global_probability <span class="ot">&lt;-</span> <span class="fu">global_prob</span>(pca_result<span class="sc">$</span>W, pca_result<span class="sc">$</span>prob)</span>
+<span id="cb44-3"><a href="#cb44-3" tabindex="-1"></a>pca_global_mae <span class="ot">&lt;-</span> <span class="fu">mean</span>(<span class="fu">abs</span>(pca_global_probability <span class="sc">-</span> real_global_probability))</span></code></pre></div>
 <p>The simulated covariates are independent, so two components discard
 part of their information, and the improvement is smaller than with the
 five covariates. PCA is more useful when the covariates are correlated.
 The result can be evaluated by comparing the PCA-based model with the
 non-parametric baseline:</p>
-<div class="sourceCode" id="cb33"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb33-1"><a href="#cb33-1" tabindex="-1"></a>pca_improvement <span class="ot">&lt;-</span> (non_parametric_mae <span class="sc">-</span> pca_global_mae) <span class="sc">/</span></span>
-<span id="cb33-2"><a href="#cb33-2" tabindex="-1"></a>    non_parametric_mae <span class="sc">*</span> <span class="dv">100</span></span>
-<span id="cb33-3"><a href="#cb33-3" tabindex="-1"></a>pca_improvement</span></code></pre></div>
+<div class="sourceCode" id="cb45"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb45-1"><a href="#cb45-1" tabindex="-1"></a>pca_improvement <span class="ot">&lt;-</span> (non_parametric_mae <span class="sc">-</span> pca_global_mae) <span class="sc">/</span></span>
+<span id="cb45-2"><a href="#cb45-2" tabindex="-1"></a>    non_parametric_mae <span class="sc">*</span> <span class="dv">100</span></span>
+<span id="cb45-3"><a href="#cb45-3" tabindex="-1"></a>pca_improvement</span></code></pre></div>
 <pre><code>## [1] 56.05188</code></pre>
 <p>The resulting value represents the percentage reduction in MAE
 achieved by applying PCA relative to the non-parametric approach.</p>

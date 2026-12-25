@@ -65,6 +65,7 @@ With covariates, \code{real_prob} is instead a \code{(g x c x b)} array with the
 \item{\code{real_alpha}}{A \code{(g x (c-1))} matrix with the true intercepts.}
 \item{\code{real_beta}}{A \code{((c-1) x a)} matrix with the true effects of \code{V}, if it was generated.}
 \item{\code{real_gamma}}{A \code{(g x (c-1) x a)} array with the true effects of \code{T}, if it was generated.}
+\item{\code{beta_mask}, \code{gamma_mask}}{The default masks of \link{eim} for \code{V} and \code{T}, if they were generated.}
 }
 }
 \description{
