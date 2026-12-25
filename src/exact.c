@@ -580,15 +580,32 @@ void recursion(EMContext *ctx, MemoizationTable *memo)
 }
 
 /*
- * Gets the log-likelihood of the exact method, assuming the computation of the exact method is ongoing.
+ * Gets the log-likelihood of a ballot box from the memoization table of the exact method, once it is filled.
+ *
+ * The last value of the recursion for a group g and a candidate c is m_gc = P(x_b) * q_bgc / p_bgc. Hence,
+ * P(x_b) = sum_c m_gc * p_bgc for any group. The recursion has no values for the groups without voters, so the first
+ * group with voters is used.
  *
  * TODO: Make an alternative version where we do not assume the exact method is being computed.
  */
-static inline double exactLL_one_b(MemoizationTable *memo_b, uint32_t b)
+static inline double exactLL_one_b(EMContext *ctx, MemoizationTable *memo_b, uint32_t b)
 {
-    double px =
-        getMemoValue(memo_b, b, TOTAL_GROUPS - 1, 0, TOTAL_CANDIDATES - 1, CANDIDATEARRAYS[b], TOTAL_CANDIDATES);
-    return (fabs(px) > 0 ? log(fabs(px)) : 0.0);
+    const Matrix *W = &ctx->W;
+    const Matrix *probabilities = &ctx->probabilities;
+    uint16_t g = 0;
+    while (g < TOTAL_GROUPS && MATRIX_AT_PTR(W, b, g) <= 0)
+        g++;
+    if (g == TOTAL_GROUPS) // An empty ballot box has probability one
+        return 0.0;
+
+    double px = 0.0;
+    for (uint16_t c = 0; c < TOTAL_CANDIDATES; c++)
+    {
+        double p = MATRIX_AT_PTR(probabilities, g, c);
+        if (p > 0) // Otherwise, the recursion has no value for the candidate
+            px += getMemoValue(memo_b, b, TOTAL_GROUPS - 1, g, c, CANDIDATEARRAYS[b], TOTAL_CANDIDATES) * p;
+    }
+    return px > 0 ? log(px) : 0.0;
 }
 
 /**
@@ -738,7 +755,7 @@ double computeExactLoglikelihood(EMContext *ctx)
 
         // Fill memo for this b
         recursion_one_b(ctx, b, memo_b);
-        ll_sum += exactLL_one_b(memo_b, b);
+        ll_sum += exactLL_one_b(ctx, memo_b, b);
         freeMemo(memo_b);
     }
     freeCandidateArrays(TOTAL_BALLOTS);
@@ -796,7 +813,7 @@ void computeQExact(EMContext *ctx, QMethodInput params, double *ll)
         // Optional: add to LL
         if (params.computeLL)
         {
-            ll_sum += exactLL_one_b(memo_b, b);
+            ll_sum += exactLL_one_b(ctx, memo_b, b);
         }
 
         freeMemo(memo_b);
@@ -854,7 +871,7 @@ void computeQExactBallot(EMContext *ctx, uint32_t b, const Matrix *probabilities
     }
 
     if (ll != NULL)
-        ll_b = exactLL_one_b(memo_b, b);
+        ll_b = exactLL_one_b(ctx, memo_b, b);
     freeMemo(memo_b);
 
     if (ll != NULL)
