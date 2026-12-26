@@ -684,15 +684,18 @@
 .run_em_nonparametric_inverse_call <- function(base_call, object, all_params) {
     base_call_sym <- base_call
     base_call_sym$symmetric <- FALSE
-    base_call_sym$X <- object$W
+    # The groups are already aggregated, and `group_agg` must not aggregate the candidates
+    W <- .run_em_working_group_matrix(object)
+    base_call_sym$X <- W
     base_call_sym$W <- object$X
+    base_call_sym$group_agg <- NULL
     base_call_sym$json_path <- NULL
     base_call_sym$object <- NULL
     base_call_sym$scale_factor <- 1
 
     initial_prob <- all_params$initial_prob
     if (is.matrix(initial_prob)) {
-        base_call_sym$initial_prob <- .reverse_probabilities(initial_prob, object$W)
+        base_call_sym$initial_prob <- .reverse_probabilities(initial_prob, W)
     }
 
     base_call_sym
@@ -945,7 +948,7 @@
             )
             LL_rev_ind <- .run_em_loglik_from_prob(
                 object,
-                object$W,
+                W_sym,
                 object$X,
                 p_rev_ind,
                 control$method,
