@@ -1,10 +1,10 @@
 ---
-title: "Data with known cross counts: the American Community Survey"
+title: "Covariate data with known cross counts"
 author: "Charles Thraves, Pablo Ubilla, Daniel Hermosilla"
 date: "`r Sys.Date()`"
 
 vignette: >
-  %\VignetteIndexEntry{Data with known cross counts: the American Community Survey}
+  %\VignetteIndexEntry{Covariate data with known cross counts}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 
@@ -34,18 +34,18 @@ The variables of a family nearly determine one another, such as citizenship and 
 
 ## Building an instance
 
-`get_eim_pums()` returns an `eim` object. In this example, the groups are the levels of education, the outcome is the health insurance, and there are two covariates: the mean age and the share of women of each PUMA of California.
+`get_eim_pums()` returns an `eim` object. In this example, the groups are the races, the outcome is whether the person has Medicaid, and there are two covariates of each PUMA of California: the mean age and the household income, since Medicaid depends on the income.
 
 ```{r}
 pums <- get_eim_pums(
-    group = "education", outcome = "health_insurance",
-    covariates = list("age", sex = "female"),
+    group = "race", outcome = "medicaid",
+    covariates = list("age", "household_income"),
     state = "CA", standardize = TRUE
 )
 head(pums$V, 3)
 ```
 
-A continuous covariate is the mean of the PUMA (the logarithm of the mean for the incomes). A categorical one is the share of the chosen categories, and without choosing any, as in `"race"`, there is a column for each category except the first one.
+A continuous covariate is the mean of the PUMA (the logarithm of the mean for the incomes). A categorical one is the share of the chosen categories, as in `sex = "female"`, and without choosing any, as in `"race"`, there is a column for each category except the first one. We recommend `standardize = TRUE`, since the algorithm can stop too early when the covariates have very different scales.
 
 The object also has the true cross counts in `pums$outcome`, which `run_em()` does not use. They are the ones that the estimate should recover:
 
@@ -55,16 +55,24 @@ fit <- run_em(pums, method = "mvn_pdf")
 true_counts <- apply(pums$outcome, c(1, 2), sum)
 true_counts / rowSums(true_counts)
 
-voters <- aperm(array(pums$W, c(dim(pums$W), ncol(pums$X))), c(2, 3, 1))
-estimated <- fit$cond_prob * voters
-estimated_counts <- apply(estimated, c(1, 2), sum)
+estimated_counts <- apply(fit$expected_outcome, c(1, 2), sum)
 estimated_counts / rowSums(estimated_counts)
 ```
 
-The error is the percentage of persons in a wrong cell, over all the PUMAs:
+The error, $EI_z$, is the percentage of persons in a wrong cell, over all the PUMAs:
 
 ```{r}
-100 * sum(abs(estimated - pums$outcome)) / (2 * sum(pums$W))
+EI_z <- function(fit) {
+    100 * sum(abs(fit$expected_outcome - fit$outcome)) / (2 * sum(fit$W))
+}
+EI_z(fit)
+```
+
+Without the covariates, the error of this instance is larger:
+
+```{r}
+no_covariates <- get_eim_pums(group = "race", outcome = "medicaid", state = "CA")
+EI_z(run_em(no_covariates, method = "mvn_pdf"))
 ```
 
 ## Source

@@ -373,23 +373,27 @@ different families.</p>
 <div id="building-an-instance" class="section level2">
 <h2>Building an instance</h2>
 <p><code>get_eim_pums()</code> returns an <code>eim</code> object. In
-this example, the groups are the levels of education, the outcome is the
-health insurance, and there are two covariates: the mean age and the
-share of women of each PUMA of California.</p>
+this example, the groups are the races, the outcome is whether the
+person has Medicaid, and there are two covariates of each PUMA of
+California: the mean age and the household income, since Medicaid
+depends on the income.</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" tabindex="-1"></a>pums <span class="ot">&lt;-</span> <span class="fu">get_eim_pums</span>(</span>
-<span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a>    <span class="at">group =</span> <span class="st">&quot;education&quot;</span>, <span class="at">outcome =</span> <span class="st">&quot;health_insurance&quot;</span>,</span>
-<span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a>    <span class="at">covariates =</span> <span class="fu">list</span>(<span class="st">&quot;age&quot;</span>, <span class="at">sex =</span> <span class="st">&quot;female&quot;</span>),</span>
+<span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a>    <span class="at">group =</span> <span class="st">&quot;race&quot;</span>, <span class="at">outcome =</span> <span class="st">&quot;medicaid&quot;</span>,</span>
+<span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a>    <span class="at">covariates =</span> <span class="fu">list</span>(<span class="st">&quot;age&quot;</span>, <span class="st">&quot;household_income&quot;</span>),</span>
 <span id="cb2-4"><a href="#cb2-4" tabindex="-1"></a>    <span class="at">state =</span> <span class="st">&quot;CA&quot;</span>, <span class="at">standardize =</span> <span class="cn">TRUE</span></span>
 <span id="cb2-5"><a href="#cb2-5" tabindex="-1"></a>)</span>
 <span id="cb2-6"><a href="#cb2-6" tabindex="-1"></a><span class="fu">head</span>(pums<span class="sc">$</span>V, <span class="dv">3</span>)</span>
-<span id="cb2-7"><a href="#cb2-7" tabindex="-1"></a><span class="do">##            age sex_female</span></span>
-<span id="cb2-8"><a href="#cb2-8" tabindex="-1"></a><span class="do">## 0600101 -0.256     0.3854</span></span>
-<span id="cb2-9"><a href="#cb2-9" tabindex="-1"></a><span class="do">## 0600111 -1.090    -0.2523</span></span>
-<span id="cb2-10"><a href="#cb2-10" tabindex="-1"></a><span class="do">## 0600112  1.116     0.5337</span></span></code></pre></div>
+<span id="cb2-7"><a href="#cb2-7" tabindex="-1"></a><span class="do">##            age log_household_income</span></span>
+<span id="cb2-8"><a href="#cb2-8" tabindex="-1"></a><span class="do">## 0600101 -0.256               1.1076</span></span>
+<span id="cb2-9"><a href="#cb2-9" tabindex="-1"></a><span class="do">## 0600111 -1.090               0.3845</span></span>
+<span id="cb2-10"><a href="#cb2-10" tabindex="-1"></a><span class="do">## 0600112  1.116               1.8266</span></span></code></pre></div>
 <p>A continuous covariate is the mean of the PUMA (the logarithm of the
 mean for the incomes). A categorical one is the share of the chosen
-categories, and without choosing any, as in <code>&quot;race&quot;</code>, there
-is a column for each category except the first one.</p>
+categories, as in <code>sex = &quot;female&quot;</code>, and without choosing any,
+as in <code>&quot;race&quot;</code>, there is a column for each category except
+the first one. We recommend <code>standardize = TRUE</code>, since the
+algorithm can stop too early when the covariates have very different
+scales.</p>
 <p>The object also has the true cross counts in
 <code>pums$outcome</code>, which <code>run_em()</code> does not use.
 They are the ones that the estimate should recover:</p>
@@ -397,27 +401,30 @@ They are the ones that the estimate should recover:</p>
 <span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a></span>
 <span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>true_counts <span class="ot">&lt;-</span> <span class="fu">apply</span>(pums<span class="sc">$</span>outcome, <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">2</span>), sum)</span>
 <span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a>true_counts <span class="sc">/</span> <span class="fu">rowSums</span>(true_counts)</span>
-<span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a><span class="do">##                       private_only public_only    both    none</span></span>
-<span id="cb3-6"><a href="#cb3-6" tabindex="-1"></a><span class="do">## less_than_high_school       0.3112      0.4631 0.08713 0.13864</span></span>
-<span id="cb3-7"><a href="#cb3-7" tabindex="-1"></a><span class="do">## high_school                 0.4401      0.3408 0.12811 0.09094</span></span>
-<span id="cb3-8"><a href="#cb3-8" tabindex="-1"></a><span class="do">## some_college                0.5169      0.2651 0.16531 0.05269</span></span>
-<span id="cb3-9"><a href="#cb3-9" tabindex="-1"></a><span class="do">## bachelor                    0.6730      0.1603 0.13497 0.03176</span></span>
-<span id="cb3-10"><a href="#cb3-10" tabindex="-1"></a><span class="do">## graduate                    0.6779      0.1306 0.17518 0.01631</span></span>
-<span id="cb3-11"><a href="#cb3-11" tabindex="-1"></a></span>
-<span id="cb3-12"><a href="#cb3-12" tabindex="-1"></a>voters <span class="ot">&lt;-</span> <span class="fu">aperm</span>(<span class="fu">array</span>(pums<span class="sc">$</span>W, <span class="fu">c</span>(<span class="fu">dim</span>(pums<span class="sc">$</span>W), <span class="fu">ncol</span>(pums<span class="sc">$</span>X))), <span class="fu">c</span>(<span class="dv">2</span>, <span class="dv">3</span>, <span class="dv">1</span>))</span>
-<span id="cb3-13"><a href="#cb3-13" tabindex="-1"></a>estimated <span class="ot">&lt;-</span> fit<span class="sc">$</span>cond_prob <span class="sc">*</span> voters</span>
-<span id="cb3-14"><a href="#cb3-14" tabindex="-1"></a>estimated_counts <span class="ot">&lt;-</span> <span class="fu">apply</span>(estimated, <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">2</span>), sum)</span>
-<span id="cb3-15"><a href="#cb3-15" tabindex="-1"></a>estimated_counts <span class="sc">/</span> <span class="fu">rowSums</span>(estimated_counts)</span>
-<span id="cb3-16"><a href="#cb3-16" tabindex="-1"></a><span class="do">##                       private_only public_only    both     none</span></span>
-<span id="cb3-17"><a href="#cb3-17" tabindex="-1"></a><span class="do">## less_than_high_school       0.1335     0.64706 0.03588 0.183606</span></span>
-<span id="cb3-18"><a href="#cb3-18" tabindex="-1"></a><span class="do">## high_school                 0.4024     0.39185 0.11486 0.090851</span></span>
-<span id="cb3-19"><a href="#cb3-19" tabindex="-1"></a><span class="do">## some_college                0.4775     0.23117 0.24081 0.050475</span></span>
-<span id="cb3-20"><a href="#cb3-20" tabindex="-1"></a><span class="do">## bachelor                    0.7969     0.10065 0.09038 0.012067</span></span>
-<span id="cb3-21"><a href="#cb3-21" tabindex="-1"></a><span class="do">## graduate                    0.7901     0.03371 0.16984 0.006347</span></span></code></pre></div>
-<p>The error is the percentage of persons in a wrong cell, over all the
-PUMAs:</p>
-<div class="sourceCode" id="cb4"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a><span class="dv">100</span> <span class="sc">*</span> <span class="fu">sum</span>(<span class="fu">abs</span>(estimated <span class="sc">-</span> pums<span class="sc">$</span>outcome)) <span class="sc">/</span> (<span class="dv">2</span> <span class="sc">*</span> <span class="fu">sum</span>(pums<span class="sc">$</span>W))</span>
-<span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a><span class="do">## [1] 11.53</span></span></code></pre></div>
+<span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a><span class="do">##          yes     no</span></span>
+<span id="cb3-6"><a href="#cb3-6" tabindex="-1"></a><span class="do">## white 0.1468 0.8532</span></span>
+<span id="cb3-7"><a href="#cb3-7" tabindex="-1"></a><span class="do">## black 0.2759 0.7241</span></span>
+<span id="cb3-8"><a href="#cb3-8" tabindex="-1"></a><span class="do">## asian 0.1840 0.8160</span></span>
+<span id="cb3-9"><a href="#cb3-9" tabindex="-1"></a><span class="do">## other 0.2828 0.7172</span></span>
+<span id="cb3-10"><a href="#cb3-10" tabindex="-1"></a></span>
+<span id="cb3-11"><a href="#cb3-11" tabindex="-1"></a>estimated_counts <span class="ot">&lt;-</span> <span class="fu">apply</span>(fit<span class="sc">$</span>expected_outcome, <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">2</span>), sum)</span>
+<span id="cb3-12"><a href="#cb3-12" tabindex="-1"></a>estimated_counts <span class="sc">/</span> <span class="fu">rowSums</span>(estimated_counts)</span>
+<span id="cb3-13"><a href="#cb3-13" tabindex="-1"></a><span class="do">##          yes     no</span></span>
+<span id="cb3-14"><a href="#cb3-14" tabindex="-1"></a><span class="do">## white 0.1332 0.8668</span></span>
+<span id="cb3-15"><a href="#cb3-15" tabindex="-1"></a><span class="do">## black 0.2643 0.7357</span></span>
+<span id="cb3-16"><a href="#cb3-16" tabindex="-1"></a><span class="do">## asian 0.2035 0.7965</span></span>
+<span id="cb3-17"><a href="#cb3-17" tabindex="-1"></a><span class="do">## other 0.2916 0.7084</span></span></code></pre></div>
+<p>The error, <span class="math inline">\(EI_z\)</span>, is the
+percentage of persons in a wrong cell, over all the PUMAs:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a>EI_z <span class="ot">&lt;-</span> <span class="cf">function</span>(fit) {</span>
+<span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a>    <span class="dv">100</span> <span class="sc">*</span> <span class="fu">sum</span>(<span class="fu">abs</span>(fit<span class="sc">$</span>expected_outcome <span class="sc">-</span> fit<span class="sc">$</span>outcome)) <span class="sc">/</span> (<span class="dv">2</span> <span class="sc">*</span> <span class="fu">sum</span>(fit<span class="sc">$</span>W))</span>
+<span id="cb4-3"><a href="#cb4-3" tabindex="-1"></a>}</span>
+<span id="cb4-4"><a href="#cb4-4" tabindex="-1"></a><span class="fu">EI_z</span>(fit)</span>
+<span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a><span class="do">## [1] 2.24</span></span></code></pre></div>
+<p>Without the covariates, the error of this instance is larger:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a>no_covariates <span class="ot">&lt;-</span> <span class="fu">get_eim_pums</span>(<span class="at">group =</span> <span class="st">&quot;race&quot;</span>, <span class="at">outcome =</span> <span class="st">&quot;medicaid&quot;</span>, <span class="at">state =</span> <span class="st">&quot;CA&quot;</span>)</span>
+<span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a><span class="fu">EI_z</span>(<span class="fu">run_em</span>(no_covariates, <span class="at">method =</span> <span class="st">&quot;mvn_pdf&quot;</span>))</span>
+<span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a><span class="do">## [1] 9.735</span></span></code></pre></div>
 </div>
 <div id="source" class="section level2">
 <h2>Source</h2>

@@ -56,10 +56,10 @@ variables are divided by their quartiles. The covariates use the original catego
 In the paper, the covariates are also of a different family than the groups and the outcome.
 }
 \examples{
-# Health insurance by education in California, with two covariates
+# Medicaid by race in California, with two covariates
 pums <- get_eim_pums(
-    group = "education", outcome = "health_insurance",
-    covariates = list("age", sex = "female"), state = "CA"
+    group = "race", outcome = "medicaid",
+    covariates = list("age", "household_income"), state = "CA", standardize = TRUE
 )
 fit <- run_em(pums, method = "mvn_pdf")
 
