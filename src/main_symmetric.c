@@ -59,47 +59,27 @@ static void buildReverseMatrices(const EMContext *ctx_forward, Matrix *out_x_rev
     }
 }
 
+// Probabilities of the groups given the candidates. By Bayes' rule, they are proportional to the probabilities of the
+// candidates given the groups times the voters of each group. A candidate that no group votes for has the same probability
+// for every group.
 static Matrix buildReverseCustomInitialProb(const Matrix *forward_prob, const EMContext *ctx_forward)
 {
     const int G = (int)ctx_forward->G;
     const int C = (int)ctx_forward->C;
     Matrix reverse_prob = createMatrix(C, G); // reverse rows=original candidates, cols=original groups
 
-    double *den = Calloc(G, double);
-
-    for (int g = 0; g < G; ++g)
-    {
-        double row_sum = 0.0;
-        for (int c = 0; c < C; ++c)
-            row_sum += MATRIX_AT_PTR(forward_prob, g, c) * ctx_forward->candidates_votes[c];
-        den[g] = row_sum;
-    }
-
     for (int c = 0; c < C; ++c)
     {
-        double row_sum = 0.0;
+        double votes = 0.0;
         for (int g = 0; g < G; ++g)
         {
-            double num = MATRIX_AT_PTR(forward_prob, g, c) * ctx_forward->candidates_votes[c];
-            double value = den[g] > 0.0 ? num / den[g] : 0.0;
+            const double value = MATRIX_AT_PTR(forward_prob, g, c) * ctx_forward->group_votes[g];
             MATRIX_AT(reverse_prob, c, g) = value;
-            row_sum += value;
+            votes += value;
         }
-
-        if (!isfinite(row_sum) || row_sum <= 0.0)
-        {
-            const double uniform = 1.0 / (double)G;
-            for (int g = 0; g < G; ++g)
-                MATRIX_AT(reverse_prob, c, g) = uniform;
-        }
-        else
-        {
-            for (int g = 0; g < G; ++g)
-                MATRIX_AT(reverse_prob, c, g) /= row_sum;
-        }
+        for (int g = 0; g < G; ++g)
+            MATRIX_AT(reverse_prob, c, g) = votes > 0.0 ? MATRIX_AT(reverse_prob, c, g) / votes : 1.0 / G;
     }
-
-    Free(den);
     return reverse_prob;
 }
 

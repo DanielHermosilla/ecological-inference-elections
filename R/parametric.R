@@ -146,9 +146,7 @@
 #' @noRd
 .initial_theta_inv <- function(initial_prob, design, caller) {
     if (is.matrix(initial_prob)) {
-        voters <- initial_prob[, order(design$original_order), drop = FALSE] * colSums(design$W)
-        # The floor is for the candidates that no group votes for
-        initial_prob <- t(voters + 1e-10) / colSums(voters + 1e-10)
+        initial_prob <- .reverse_probabilities(initial_prob[, order(design$original_order), drop = FALSE], design$W)
     }
     alpha <- .initial_alpha(initial_prob, design$W, design$X, caller)
     C <- nrow(alpha)

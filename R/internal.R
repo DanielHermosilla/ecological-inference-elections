@@ -657,6 +657,23 @@
 
 #' Internal function!
 #'
+#' Probabilities of the groups given the candidates, `(c x g)`, from the ones of the candidates given the groups.
+#'
+#' By Bayes' rule, they are proportional to the probabilities `prob` times the voters of each group. A candidate that no
+#' group votes for has the same probability for every group. The joint EM does the same in buildReverseCustomInitialProb()
+#' (src/main_symmetric.c).
+#'
+#' @param prob A `(g x c)` matrix.
+#' @param W The `(b x g)` matrix of voters.
+#' @noRd
+.reverse_probabilities <- function(prob, W) {
+    votes <- prob * colSums(W)
+    votes[, colSums(votes) <= 0] <- 1
+    unname(t(votes) / colSums(votes))
+}
+
+#' Internal function!
+#'
 #' Build the recursive call used for the reverse non-parametric symmetric run.
 #'
 #' @param base_call Original `run_em()` call.
@@ -675,11 +692,7 @@
 
     initial_prob <- all_params$initial_prob
     if (is.matrix(initial_prob)) {
-        col_totals_x <- colSums(object$X)
-        numerator <- sweep(initial_prob, 2, col_totals_x, "*")
-        denominator <- rowSums(numerator)
-        base_call_sym$initial_prob <- sweep(numerator, 1, denominator, "/")
-        base_call_sym$initial_prob <- t(base_call_sym$initial_prob)
+        base_call_sym$initial_prob <- .reverse_probabilities(initial_prob, object$W)
     }
 
     base_call_sym
