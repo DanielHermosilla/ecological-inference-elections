@@ -77,8 +77,11 @@ probability. Accepted values are:
 \item \code{proportional}: Assigns probabilities to each group based on the proportion of candidates votes.
 \item \code{group_proportional}: Computes the probability matrix by taking into account both group and candidate proportions. This is the default method.
 \item \code{random}: Use randomized values to fill the probability matrix.
-This argument is ignored if \code{V} or \code{T} is supplied (covariate mode), as the initial probabilities are computed with \code{alpha_init}, \code{beta_init} and \code{gamma_init}.
-}}
+}
+
+It can also be a \verb{(g x c)} matrix with the probabilities.
+
+If \code{V} or \code{T} is supplied (covariate mode), the initial \code{alpha} is the one that gives these probabilities in every ballot box, with \code{beta} and \code{gamma} at zero. It is not used if \code{alpha_init} is supplied.}
 
 \item{allow_mismatch}{Boolean, if \code{TRUE}, allows a mismatch between the voters and votes for each ballot-box. If \code{FALSE}, throws an error if there is a mismatch. By default it is \code{TRUE}. See \strong{Notes} for more details.}
 
@@ -137,7 +140,7 @@ samples for the \code{mvn_cdf} method. The default value is \code{5000}. This ar
 \item \code{"log_likelihood"}: ignores \code{param_threshold} and stops when the log-likelihood does not increase.
 }}
 
-\item{alpha_init}{Optional \verb{g x (c-1)} matrix of initial group coefficients. By default, they are zero. Ignored if no covariates are provided.}
+\item{alpha_init}{Optional \verb{g x (c-1)} matrix of initial group coefficients. By default, they are obtained from \code{initial_prob}. Ignored if no covariates are provided.}
 
 \item{beta_init}{Optional \verb{(c-1) x a} matrix of initial coefficients of \code{V}. By default, they are zero. Ignored if no covariates are provided.}
 

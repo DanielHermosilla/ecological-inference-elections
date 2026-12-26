@@ -359,6 +359,8 @@ static void releaseParametricData(ParametricData *data)
 static Matrix convertTheta(const Rcpp::NumericVector &theta)
 {
     Matrix result = {NULL, static_cast<int>(theta.size()), 1};
+    if (theta.size() == 0)
+        return result;
     result.data = Calloc(theta.size(), double);
     std::memcpy(result.data, theta.begin(), theta.size() * sizeof(double));
     return result;
@@ -465,7 +467,8 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
 // [[Rcpp::export]]
 Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
                                           Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
-                                          Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations,
+                                          Rcpp::NumericVector theta, Rcpp::NumericVector theta_inv,
+                                          Rcpp::IntegerVector maximum_iterations,
                                           Rcpp::NumericVector maximum_seconds,
                                           Rcpp::NumericVector log_stopping_threshold,
                                           Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
@@ -477,6 +480,7 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
     ParametricData data = convertParametricData(candidate_matrix, group_matrix, attribute_matrix, group_attributes,
                                                 group_matrix.ncol());
     Matrix thetaR = convertTheta(theta);
+    Matrix thetaInvR = convertTheta(theta_inv);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
     std::string parametricConvergence = parametric_convergence;
@@ -492,7 +496,7 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
     Matrix *condProbMat = NULL;
     Matrix *expectedMat = NULL;
     Matrix *finalProb = EM_Algorithm_Symmetric(
-        &data.X, &data.W, &data.V, data.T_ptr, &thetaR, maximum_iterations[0], maximum_seconds[0],
+        &data.X, &data.W, &data.V, data.T_ptr, &thetaR, &thetaInvR, maximum_iterations[0], maximum_seconds[0],
         log_stopping_threshold[0], param_threshold[0], parametricConvergence.c_str(), maximum_newton[0], verbose[0],
         &elapsed, &total_iter, &finish, &logLikelihood, &condProbMat, &expectedMat, adjust_prob_cond_method.c_str(),
         project_every[0], EMAlg.c_str(), &inputParams);
@@ -506,6 +510,7 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
     Rcpp::NumericVector expectedOut = consumeMatrixArray(expectedMat, G, C, B);
     Rcpp::NumericVector thetaOut = consumeTheta(&thetaR);
 
+    releaseMatrix(&thetaInvR);
     releaseParametricData(&data);
     releaseQMethodStrings(&inputParams);
 
@@ -516,11 +521,26 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
                               Rcpp::_["stopping_reason"] = parametricStoppingReason(finish));
 }
 
+// ---- Starting alpha of the parametric model ---- //
+// [[Rcpp::export]]
+Rcpp::NumericMatrix initialAlpha(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
+                                 Rcpp::String method)
+{
+    Matrix X = convertToMatrix(candidate_matrix);
+    Matrix W = convertToMatrix(group_matrix);
+    Rcpp::NumericMatrix alpha(W.cols, X.cols - 1);
+    initial_alpha(method.get_cstring(), &X, &W, W.cols, alpha.begin());
+    releaseMatrix(&X);
+    releaseMatrix(&W);
+    return alpha;
+}
+
 // ---- Run Parametric Bootstrapping Algorithm ---- //
 // [[Rcpp::export]]
 Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
                                   Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
-                                  Rcpp::NumericVector theta, Rcpp::LogicalVector free_theta,
+                                  Rcpp::NumericVector theta, Rcpp::NumericVector theta_inv,
+                                  Rcpp::String initial, Rcpp::String initial_inv, Rcpp::LogicalVector free_theta,
                                   Rcpp::IntegerVector maximum_iterations, Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds,
                                   Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold,
                                   Rcpp::String parametric_convergence, Rcpp::IntegerVector maximum_newton,
@@ -531,6 +551,7 @@ Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::Nu
     ParametricData data =
         convertParametricData(candidate_matrix, group_matrix, attribute_matrix, group_attributes, group_matrix.ncol());
     Matrix thetaR = convertTheta(theta);
+    Matrix thetaInvR = convertTheta(theta_inv);
     std::string adjust_prob_cond_method = LP_method;
     std::string EMAlg = em_method;
     std::string parametricConvergence = parametric_convergence;
@@ -538,7 +559,8 @@ Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::Nu
 
     Matrix sdTheta = {NULL, 0, 0};
     Matrix sdThetaInv = {NULL, 0, 0};
-    bootstrapParametric(&data.X, &data.W, &data.V, data.T_ptr, &thetaR, LOGICAL(free_theta), nboot[0],
+    bootstrapParametric(&data.X, &data.W, &data.V, data.T_ptr, &thetaR, &thetaInvR, initial.get_cstring(),
+                        initial_inv.get_cstring(), LOGICAL(free_theta), nboot[0],
                         maximum_iterations[0], maximum_seconds[0], log_stopping_threshold[0], param_threshold[0],
                         parametricConvergence.c_str(), maximum_newton[0], verbose[0], &sdTheta, &sdThetaInv,
                         adjust_prob_cond_method.c_str(), project_every[0], EMAlg.c_str(), symmetric[0],
@@ -549,6 +571,7 @@ Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::Nu
         result["sd_theta_inv"] = consumeTheta(&sdThetaInv);
 
     releaseMatrix(&thetaR);
+    releaseMatrix(&thetaInvR);
     releaseParametricData(&data);
     return result;
 }

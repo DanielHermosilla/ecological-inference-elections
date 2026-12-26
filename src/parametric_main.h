@@ -26,8 +26,17 @@ extern "C"
                          const char *adjust_prob_cond_method, bool adjust_prob_cond_every,
                          const char *q_method, QMethodInput *q_params, bool reverse);
 
-    Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int maxiter,
-                                   const double maxtime, const double ll_threshold, const double param_threshold,
+    /*
+     * Writes in `theta`, of length `dim_phi` * (C - 1), the alpha whose probabilities are the ones of `method` when the
+     * other coefficients are zero. The methods are the ones of getInitialP(): "group_proportional", "proportional",
+     * "uniform" and "random". It leaves the other coefficients as they are.
+     */
+    void initial_alpha(const char *method, const Matrix *X, const Matrix *W, int dim_phi, double *theta);
+
+    // Joint EM of both directions. `theta_inv` has the starting parameters of the reverse one, where the candidates are the
+    // rows.
+    Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const Matrix *theta_inv,
+                                   const int maxiter, const double maxtime, const double ll_threshold, const double param_threshold,
                                    const char *parametric_convergence, const int maxnewton, const bool verbose,
                                    double *out_elapsed, int *total_iterations, int *finish_id,
                                    double *logLikelihood, Matrix **out_q, Matrix **out_expected,

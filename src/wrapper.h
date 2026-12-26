@@ -146,7 +146,8 @@ Rcpp::List EMAlgorithmParametric(Rcpp::NumericMatrix candidate_matrix, Rcpp::Num
 
 Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
                                           Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
-                                          Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations,
+                                          Rcpp::NumericVector theta, Rcpp::NumericVector theta_inv,
+                                          Rcpp::IntegerVector maximum_iterations,
                                           Rcpp::NumericVector maximum_seconds,
                                           Rcpp::NumericVector log_stopping_threshold,
                                           Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence,
@@ -155,6 +156,10 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
                                           Rcpp::String em_method, Rcpp::String monte_method,
                                           Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter);
 
+// Starting alpha (g x (c-1)) of the parametric model, see initial_alpha()
+Rcpp::NumericMatrix initialAlpha(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
+                                 Rcpp::String method);
+
 /**
  * @brief Runs the parametric bootstrapping routine.
  *
@@ -162,7 +167,8 @@ Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, 
  */
 Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix,
                                   Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes,
-                                  Rcpp::NumericVector theta, Rcpp::LogicalVector free_theta,
+                                  Rcpp::NumericVector theta, Rcpp::NumericVector theta_inv,
+                                  Rcpp::String initial, Rcpp::String initial_inv, Rcpp::LogicalVector free_theta,
                                   Rcpp::IntegerVector maximum_iterations, Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds,
                                   Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold,
                                   Rcpp::String parametric_convergence, Rcpp::IntegerVector maximum_newton,

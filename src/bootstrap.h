@@ -44,7 +44,11 @@ extern "C"
 
     // `theta` and `sdTheta` are column vectors in the order described in parametric_main.c. `sdThetaInv` is only filled
     // when the directions are estimated separately. `free_theta` is the one of EM_Algorithm(), for the forward direction.
+    // `theta_inv` has the starting parameters of the reverse direction, and it is only used with `symmetric`.
+    // Each replicate obtains its starting alpha from its own sample with the method in `initial` (`initial_inv` for the
+    // reverse direction), see initial_alpha(). With "custom", all of them start at the alpha of `theta`.
     void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, const Matrix *T, const Matrix *theta,
+                             const Matrix *theta_inv, const char *initial, const char *initial_inv,
                              const int *free_theta, int bootiter, const int maxiter, const double maxtime, const double ll_threshold,
                              const double param_threshold, const char *parametric_convergence, const int maxnewton,
                              const bool verbose, Matrix *sdTheta, Matrix *sdThetaInv,

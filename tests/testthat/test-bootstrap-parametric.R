@@ -53,7 +53,8 @@ test_that("parametric bootstrap starts every replicate at alpha_init and beta_in
     only_alpha <- deviations(alpha_init = sim$real_alpha)
     only_beta <- deviations(beta_init = sim$real_beta)
 
-    expect_identical(zeros, default)
+    expect_identical(zeros, deviations(initial_prob = "uniform"))
+    expect_gt(max(abs(zeros$sd_alpha - default$sd_alpha)), 1e-6)
     expect_gt(max(abs(only_alpha$sd_alpha - default$sd_alpha)), 1e-6)
     expect_gt(max(abs(only_beta$sd_beta - default$sd_beta)), 1e-6)
 

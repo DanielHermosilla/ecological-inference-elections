@@ -75,15 +75,49 @@
     if (is.null(names)) index else sprintf("%d (%s)", index, names[index])
 }
 
-#' Checks the starting values given by the user and returns the initial theta. Missing ones start at zero.
+#' Starting `alpha`, `(g x (c-1))`, whose probabilities are the ones of `initial_prob` when `beta` and `gamma` are zero.
 #' @noRd
-.initial_theta <- function(alpha_init, beta_init, gamma_init, design, num_candidates, caller) {
+.initial_alpha <- function(initial_prob, X, W, caller) {
+    if (is.matrix(initial_prob)) {
+        if (!identical(dim(initial_prob), c(ncol(W), ncol(X)))) {
+            stop(caller, ": 'initial_prob' must be a matrix with dimensions (g x c).")
+        }
+        if (!is.numeric(initial_prob) || any(!is.finite(initial_prob)) || any(initial_prob < 0) ||
+            any(abs(rowSums(initial_prob) - 1) > 0.01)) {
+            stop(caller, ": the rows of 'initial_prob' must be probabilities that add up to one.")
+        }
+        # A probability of zero has no finite logarithm
+        prob <- pmax(initial_prob, 1e-10)
+        return(unname(log(prob[, -ncol(prob), drop = FALSE] / prob[, ncol(prob)])))
+    }
+    options <- c("group_proportional", "proportional", "uniform", "random")
+    if (!is.character(initial_prob) || length(initial_prob) != 1L || !initial_prob %in% options) {
+        stop(
+            caller, ": with covariates, 'initial_prob' must be a (g x c) matrix or one of: ",
+            paste(options, collapse = ", "), "."
+        )
+    }
+    initialAlpha(as.matrix(X), as.matrix(W), initial_prob)
+}
+
+#' Checks the starting values given by the user and returns the initial theta. Without `alpha_init`, `alpha` comes from
+#' `initial_prob`. Without `beta_init` or `gamma_init`, they are zero.
+#' @noRd
+.initial_theta <- function(alpha_init, beta_init, gamma_init, initial_prob, design, caller) {
     G <- ncol(design$W)
-    Cm1 <- as.integer(num_candidates) - 1L
+    Cm1 <- ncol(design$X) - 1L
     if (design$At == 0L && !is.null(gamma_init)) {
         stop(caller, ": 'gamma_init' requires 'T'.")
     }
-    alpha <- if (is.null(alpha_init)) matrix(0, G, Cm1) else alpha_init
+    alpha <- if (!is.null(alpha_init)) {
+        alpha_init
+    } else {
+        # The columns of `design$X` have the reference candidate last
+        if (is.matrix(initial_prob) && ncol(initial_prob) == Cm1 + 1L) {
+            initial_prob <- initial_prob[, order(design$original_order), drop = FALSE]
+        }
+        .initial_alpha(initial_prob, design$X, design$W, caller)
+    }
     beta <- if (is.null(beta_init)) matrix(0, Cm1, design$Av) else beta_init
     gamma <- if (is.null(gamma_init)) array(0, c(G, Cm1, design$At)) else gamma_init
 
@@ -104,6 +138,22 @@
         stop(caller, ": the starting values must be zero for the coefficients that the masks fix at zero.")
     }
     as.double(theta)
+}
+
+#' Initial theta of the reverse direction, where the candidates are the rows and the last group is the reference.
+#'
+#' A matrix in `initial_prob` is turned into the probabilities of the groups given the candidates.
+#' @noRd
+.initial_theta_inv <- function(initial_prob, design, caller) {
+    if (is.matrix(initial_prob)) {
+        voters <- initial_prob[, order(design$original_order), drop = FALSE] * colSums(design$W)
+        # The floor is for the candidates that no group votes for
+        initial_prob <- t(voters + 1e-10) / colSums(voters + 1e-10)
+    }
+    alpha <- .initial_alpha(initial_prob, design$W, design$X, caller)
+    C <- nrow(alpha)
+    Gm1 <- ncol(alpha)
+    .pack_theta(alpha, matrix(0, Gm1, design$Av), array(0, c(C, Gm1, design$At)))
 }
 
 #' Moves the columns of `V` selected by `V_by_group` to `T`, repeating each one over the groups.

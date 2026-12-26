@@ -30,7 +30,7 @@ $$
 
 where $\eta_{bgC}=0$ for the last candidate, which is the reference by default. There are two kinds of covariates: the matrix `V` contains covariates of the electoral unit, $v_{ba}$, whose effect is common to all groups, and the array `T` contains covariates of each group in each electoral unit, $t_{bga}$, with a different effect for each group. Either of them can be omitted.
 
-The initial probabilities depend on the parameters `alpha`, `beta` and `gamma`, which are set to zero by default if not provided.
+The algorithm starts at the probabilities given by `initial_prob`, as in the model without covariates. By default, they are the group-proportional ones: `alpha` is set to give these probabilities, and `beta` and `gamma` start at zero. Other starting values can be given in `alpha_init`, `beta_init` and `gamma_init`.
 
 ## Simulating a parametric election
 

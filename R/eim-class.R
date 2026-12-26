@@ -271,7 +271,10 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL, V_by_g
 #' - `proportional`: Assigns probabilities to each group based on the proportion of candidates votes.
 #' - `group_proportional`: Computes the probability matrix by taking into account both group and candidate proportions. This is the default method.
 #' - `random`: Use randomized values to fill the probability matrix.
-#' This argument is ignored if `V` or `T` is supplied (covariate mode), as the initial probabilities are computed with `alpha_init`, `beta_init` and `gamma_init`.
+#'
+#' It can also be a `(g x c)` matrix with the probabilities.
+#'
+#' If `V` or `T` is supplied (covariate mode), the initial `alpha` is the one that gives these probabilities in every ballot box, with `beta` and `gamma` at zero. It is not used if `alpha_init` is supplied.
 #'
 #' @param allow_mismatch Boolean, if `TRUE`, allows a mismatch between the voters and votes for each ballot-box. If `FALSE`, throws an error if there is a mismatch. By default it is `TRUE`. See **Notes** for more details.
 #'
@@ -296,7 +299,7 @@ eim <- function(X = NULL, W = NULL, V = NULL, json_path = NULL, T = NULL, V_by_g
 #'
 #' @param compute_ll An optional boolean indicating whether to compute the log-likelihood at each iteration. The default value is `TRUE`.
 #'
-#' @param alpha_init Optional `g x (c-1)` matrix of initial group coefficients. By default, they are zero. Ignored if no covariates are provided.
+#' @param alpha_init Optional `g x (c-1)` matrix of initial group coefficients. By default, they are obtained from `initial_prob`. Ignored if no covariates are provided.
 #'
 #' @param beta_init Optional `(c-1) x a` matrix of initial coefficients of `V`. By default, they are zero. Ignored if no covariates are provided.
 #'
@@ -815,11 +818,13 @@ bootstrap <- function(object = NULL,
         object$T_agg <- .aggregate_group_covariates(object[["T"]], object$W, object$group_agg)
         design <- .parametric_design(object, "bootstrap")
         .check_symmetric_masks(design, symmetric, "bootstrap")
+        initial_prob <- if (!is.null(all_params$initial_prob)) all_params$initial_prob else "group_proportional"
         theta <- .initial_theta(
             all_params$alpha_init, all_params$beta_init, all_params$gamma_init,
-            design, ncol(object$X), "bootstrap"
+            initial_prob, design, "bootstrap"
         )
         .validate_design(design, "bootstrap")
+        theta_inv <- if (symmetric) .initial_theta_inv(initial_prob, design, "bootstrap") else numeric(0)
 
         maxiter <- if (!is.null(all_params$maxiter)) all_params$maxiter else 1000
         maxtime <- if (!is.null(all_params$maxtime)) all_params$maxtime else 3600
@@ -845,6 +850,9 @@ bootstrap <- function(object = NULL,
             as.matrix(design$V),
             if (is.null(design$T)) numeric(0) else design$T,
             theta,
+            theta_inv,
+            if (is.null(all_params$alpha_init) && is.character(initial_prob)) initial_prob else "custom",
+            if (is.character(initial_prob)) initial_prob else "custom",
             design$free,
             as.integer(maxiter),
             as.integer(nboot),

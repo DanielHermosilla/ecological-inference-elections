@@ -1061,7 +1061,7 @@
     design <- .parametric_design(object, "run_em")
     .check_symmetric_masks(design, control$symmetric, "run_em")
     theta <- .initial_theta(
-        control$alpha_init, control$beta_init, control$gamma_init, design, ncol(object$X), "run_em"
+        control$alpha_init, control$beta_init, control$gamma_init, control$initial_prob, design, "run_em"
     )
     .validate_design(design, "run_em")
 
@@ -1094,7 +1094,10 @@
     object$gamma_inv <- NULL
 
     if (isTRUE(control$symmetric) && identical(control$symmetric_weight_method, "joint")) {
-        resulting_values <- fit(EMAlgorithmParametricSymmetric, design$X, design$W, theta = theta)
+        resulting_values <- fit(
+            EMAlgorithmParametricSymmetric, design$X, design$W,
+            theta = theta, theta_inv = .initial_theta_inv(control$initial_prob, design, "run_em")
+        )
         object <- .run_em_assign_parametric_results(object, resulting_values, design, control)
         return(.run_em_finalize_joint(object))
     }
@@ -1108,11 +1111,11 @@
         return(object)
     }
 
-    # Reverse run, with the candidates as rows. It starts at zero.
+    # Reverse run, with the candidates as rows
     if (!is.null(control$all_params$seed)) {
         set.seed(control$all_params$seed)
     }
-    theta_inv <- numeric((ncol(design$W) - 1L) * (ncol(object$X) * (1L + design$At) + design$Av))
+    theta_inv <- .initial_theta_inv(control$initial_prob, design, "run_em")
     inverse <- fit(
         EMAlgorithmParametric, design$W, design$X,
         theta = theta_inv, free_theta = rep(TRUE, length(theta_inv)), reverse = TRUE

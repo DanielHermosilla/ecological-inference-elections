@@ -975,10 +975,24 @@ static double compute_ll_parametric(const char *q_method, Matrix *X, Matrix *W, 
     return compute_ll_multinomial_log(X, W, buf);
 }
 
+// Whether the masks fix every coefficient of the covariates at zero
+static bool only_alpha_is_free(const EMBuffers *buf)
+{
+    if (buf->free_theta == NULL)
+        return false;
+    for (int j = 0; j < buf->D; ++j)
+        if (j % buf->dim_phi >= buf->G && buf->free_theta[j])
+            return false;
+    return true;
+}
+
 // `damping` is 1 / (iteration + 1) during the EM. With `final`, Newton runs up to FINAL_NEWTON_ITERATIONS steps.
+// Without free effects of the covariates, the Hessian is block diagonal over the groups and it is only damped to avoid a
+// singular matrix.
 static NewtonResult M_step(const Matrix *W, EMBuffers *buf, const double damping, const int maxnewton, bool final)
 {
-    return Newton_damped(W, buf, damping, final ? FINAL_NEWTON_ITERATIONS : maxnewton, final, 0.5, 0.5);
+    const double used_damping = only_alpha_is_free(buf) ? FINAL_NEWTON_HESSIAN_DAMPING : damping;
+    return Newton_damped(W, buf, used_damping, final ? FINAL_NEWTON_ITERATIONS : maxnewton, final, 0.5, 0.5);
 }
 
 static void average_expected_outcomes_update_q(const Matrix *X, const Matrix *W, EMBuffers *forward, EMBuffers *reverse)
@@ -1102,6 +1116,48 @@ static void print_final_newton(const char *direction, const NewtonResult *result
 {
     Rprintf("Final M-step%s: %d Newton step%s, normalized gradient = %.3e, converged = %s.\n", direction,
             result->updates, result->updates == 1 ? "" : "s", result->final_gradient, result->converged ? "yes" : "no");
+}
+
+void initial_alpha(const char *method, const Matrix *X, const Matrix *W, int dim_phi, double *theta)
+{
+    const int B = X->rows, C = X->cols, G = W->cols;
+    const double min_prob = 1e-10; // A probability of zero has no finite logarithm
+    double *prob = Calloc(C, double);
+
+    for (int g = 0; g < G; g++)
+    {
+        double total = 0.0;
+        memset(prob, 0, C * sizeof(double));
+        if (strcmp(method, "random") == 0)
+        {
+            for (int c = 0; c < C; c++)
+                prob[c] = unif_rand();
+        }
+        else if (strcmp(method, "uniform") != 0)
+        {
+            // Share of each candidate in each ballot box, weighted by the voters of the group, or by all of them
+            const bool by_group = strcmp(method, "group_proportional") == 0;
+            for (int b = 0; b < B; b++)
+            {
+                double votes = 0.0;
+                for (int c = 0; c < C; c++)
+                    votes += MATRIX_AT_PTR(X, b, c);
+                if (votes <= 0.0)
+                    continue;
+                const double weight = by_group ? MATRIX_AT_PTR(W, b, g) / votes : 1.0;
+                for (int c = 0; c < C; c++)
+                    prob[c] += weight * MATRIX_AT_PTR(X, b, c);
+            }
+        }
+        for (int c = 0; c < C; c++)
+            total += prob[c];
+        // "uniform", and the groups without voters
+        for (int c = 0; c < C; c++)
+            prob[c] = total > 0.0 ? fmax(prob[c] / total, min_prob) : 1.0;
+        for (int c = 0; c < C - 1; c++)
+            theta[c * dim_phi + g] = log(prob[c] / prob[C - 1]);
+    }
+    Free(prob);
 }
 
 Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int *free_theta,
@@ -1256,8 +1312,8 @@ Matrix *EM_Algorithm(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, 
     return finalProb; // Return the final probabilities
 }
 
-Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const int maxiter,
-                               const double maxtime, const double ll_threshold, const double param_threshold,
+Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matrix *theta, const Matrix *theta_inv,
+                               const int maxiter, const double maxtime, const double ll_threshold, const double param_threshold,
                                const char *parametric_convergence, const int maxnewton, const bool verbose,
                                double *out_elapsed, int *total_iterations, int *finish_id, double *logLikelihood, Matrix **out_q,
                                Matrix **out_expected, const char *adjust_prob_cond_method, bool adjust_prob_cond_every,
@@ -1275,6 +1331,7 @@ Matrix *EM_Algorithm_Symmetric(Matrix *X, Matrix *W, Matrix *V, Matrix *T, Matri
     init_EMBuffers(&forward, B, G, C, V, T, false);
     init_EMBuffers(&reverse, B, C, G, V, T, true);
     memcpy(forward.theta, theta->data, (size_t)forward.D * sizeof(double));
+    memcpy(reverse.theta, theta_inv->data, (size_t)reverse.D * sizeof(double));
     Matrix X_exact_forward = (Matrix){0};
     Matrix X_exact_reverse = (Matrix){0};
     EMContext *exact_forward = NULL;

@@ -12,7 +12,7 @@
 
 <meta name="author" content="Charles Thraves, Pablo Ubilla, Daniel Hermosilla" />
 
-<meta name="date" content="2026-12-24" />
+<meta name="date" content="2026-12-26" />
 
 <title>Using the covariate approach</title>
 
@@ -341,7 +341,7 @@ code > span.er { color: #a61717; background-color: #e3d2d2; }
 
 <h1 class="title toc-ignore">Using the covariate approach</h1>
 <h4 class="author">Charles Thraves, Pablo Ubilla, Daniel Hermosilla</h4>
-<h4 class="date">2026-12-24</h4>
+<h4 class="date">2026-12-26</h4>
 
 
 
@@ -388,9 +388,13 @@ electoral unit, <span class="math inline">\(v_{ba}\)</span>, whose
 effect is common to all groups, and the array <code>T</code> contains
 covariates of each group in each electoral unit, <span class="math inline">\(t_{bga}\)</span>, with a different effect for each
 group. Either of them can be omitted.</p>
-<p>The initial probabilities depend on the parameters
-<code>alpha</code>, <code>beta</code> and <code>gamma</code>, which are
-set to zero by default if not provided.</p>
+<p>The algorithm starts at the probabilities given by
+<code>initial_prob</code>, as in the model without covariates. By
+default, they are the group-proportional ones: <code>alpha</code> is set
+to give these probabilities, and <code>beta</code> and
+<code>gamma</code> start at zero. Other starting values can be given in
+<code>alpha_init</code>, <code>beta_init</code> and
+<code>gamma_init</code>.</p>
 <div id="simulating-a-parametric-election" class="section level2">
 <h2>Simulating a parametric election</h2>
 <p>An election can be simulated using the function
@@ -468,7 +472,7 @@ be interpreted.</p>
 the mean absolute error (MAE):</p>
 <div class="sourceCode" id="cb5"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a>mae <span class="ot">&lt;-</span> <span class="fu">mean</span>(<span class="fu">abs</span>(result<span class="sc">$</span>prob <span class="sc">-</span> result<span class="sc">$</span>real_prob))</span>
 <span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a>mae</span></code></pre></div>
-<pre><code>## [1] 0.002706648</code></pre>
+<pre><code>## [1] 0.002660492</code></pre>
 <p>If a global probability matrix—analogous to that obtained in the
 non-parametric approach—is desired, it can be computed as a weighted
 average using the group sizes contained in <code>W</code>. Formally, the
@@ -493,16 +497,16 @@ function):</p>
 obtained as follows:</p>
 <div class="sourceCode" id="cb8"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a>estimated_global_probability <span class="ot">&lt;-</span> <span class="fu">global_prob</span>(result<span class="sc">$</span>W, result<span class="sc">$</span>prob)</span>
 <span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a>estimated_global_probability</span></code></pre></div>
-<pre><code>##           [,1]      [,2]      [,3]
-## [1,] 0.5682244 0.2323839 0.1993916
-## [2,] 0.2102155 0.4895359 0.3002485</code></pre>
+<pre><code>##          [,1]      [,2]      [,3]
+## [1,] 0.567997 0.2324688 0.1995342
+## [2,] 0.210443 0.4894512 0.3001058</code></pre>
 <p>The MAE for the global probabilities is then computed by comparing
 the estimated matrix with the true global probabilities:</p>
 <div class="sourceCode" id="cb10"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" tabindex="-1"></a>real_global_probability <span class="ot">&lt;-</span> <span class="fu">global_prob</span>(election<span class="sc">$</span>W, election<span class="sc">$</span>real_prob)</span>
 <span id="cb10-2"><a href="#cb10-2" tabindex="-1"></a></span>
 <span id="cb10-3"><a href="#cb10-3" tabindex="-1"></a>parametric_global_mae <span class="ot">&lt;-</span> <span class="fu">mean</span>(<span class="fu">abs</span>(estimated_global_probability <span class="sc">-</span> real_global_probability))</span>
 <span id="cb10-4"><a href="#cb10-4" tabindex="-1"></a>parametric_global_mae</span></code></pre></div>
-<pre><code>## [1] 0.001211429</code></pre>
+<pre><code>## [1] 0.001135577</code></pre>
 <p>Finally, the contribution of covariates to estimation accuracy can be
 evaluated by comparing the covariate model with the non-covariate
 approach. This is achieved by removing the covariate matrix V and
@@ -516,7 +520,7 @@ re-estimating the model:</p>
 <span id="cb12-7"><a href="#cb12-7" tabindex="-1"></a>improvement <span class="ot">&lt;-</span> (non_parametric_mae <span class="sc">-</span> parametric_global_mae) <span class="sc">/</span></span>
 <span id="cb12-8"><a href="#cb12-8" tabindex="-1"></a>    non_parametric_mae <span class="sc">*</span> <span class="dv">100</span></span>
 <span id="cb12-9"><a href="#cb12-9" tabindex="-1"></a>improvement</span></code></pre></div>
-<pre><code>## [1] 97.10801</code></pre>
+<pre><code>## [1] 97.28909</code></pre>
 <p>The resulting value represents the percentage reduction in MAE
 achieved by incorporating covariates, relative to the non-parametric
 baseline.</p>
@@ -548,9 +552,9 @@ decreases it in the other:</p>
 <div class="sourceCode" id="cb16"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" tabindex="-1"></a><span class="fu">run_em</span>(group_election)<span class="sc">$</span>gamma</span></code></pre></div>
 <pre><code>## , , 1
 ## 
-##           [,1]
-## [1,]  1.087674
-## [2,] -0.534474</code></pre>
+##            [,1]
+## [1,]  1.0878685
+## [2,] -0.5345047</code></pre>
 <p>A covariate in <code>V</code> has a single coefficient for each
 candidate, so it could not represent two effects of opposite signs. The
 same covariate cannot be included in both <code>V</code> and
@@ -588,8 +592,8 @@ iterations to converge than the global probabilities:</p>
 <pre><code>## , , income
 ## 
 ##             left
-## young  0.7674230
-## old   -0.7679494</code></pre>
+## young  0.7674227
+## old   -0.7679490</code></pre>
 <div class="sourceCode" id="cb20"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" tabindex="-1"></a>by_group<span class="sc">$</span>beta</span></code></pre></div>
 <pre><code>##       turnout
 ## left 0.399769</code></pre>
@@ -603,7 +607,7 @@ selects all of them.</p>
 effects cancel out:</p>
 <div class="sourceCode" id="cb22"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" tabindex="-1"></a><span class="fu">run_em</span>(<span class="at">X =</span> X, <span class="at">W =</span> W, <span class="at">V =</span> V, <span class="at">param_threshold =</span> <span class="fl">1e-8</span>, <span class="at">adjust_prob_cond_method =</span> <span class="st">&quot;&quot;</span>)<span class="sc">$</span>beta</span></code></pre></div>
 <pre><code>##          income   turnout
-## left 0.03913367 0.3185717</code></pre>
+## left 0.03913368 0.3185717</code></pre>
 <p>An effect per group requires <span class="math inline">\(G(C-1)\)</span> coefficients per covariate instead
 of <span class="math inline">\(C-1\)</span>. The function
 <code>covariate_impact()</code> tests whether the effects differ across
@@ -611,7 +615,7 @@ groups:</p>
 <div class="sourceCode" id="cb24"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" tabindex="-1"></a>tests <span class="ot">&lt;-</span> <span class="fu">covariate_impact</span>(by_group, <span class="at">covariates =</span> <span class="st">&quot;income&quot;</span>)<span class="sc">$</span>tests</span>
 <span id="cb24-2"><a href="#cb24-2" tabindex="-1"></a>tests[, <span class="fu">c</span>(<span class="st">&quot;covariate&quot;</span>, <span class="st">&quot;differs_statistic&quot;</span>, <span class="st">&quot;differs_df&quot;</span>, <span class="st">&quot;differs_p_value&quot;</span>)]</span></code></pre></div>
 <pre><code>##   covariate differs_statistic differs_df differs_p_value
-## 1    income           406.535          1    2.081501e-90</code></pre>
+## 1    income          406.5348          1    2.081695e-90</code></pre>
 </div>
 <div id="choosing-the-coefficients-and-the-reference-candidate" class="section level3">
 <h3>Choosing the coefficients and the reference candidate</h3>
@@ -648,13 +652,13 @@ coefficients of <code>centre</code>, its entries are set to
 <pre><code>## , , income
 ## 
 ##             left centre
-## young  0.7750961      0
-## old   -0.7090663      0</code></pre>
+## young  0.7750963      0
+## old   -0.7090664      0</code></pre>
 <div class="sourceCode" id="cb30"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" tabindex="-1"></a><span class="fu">standard_errors</span>(restricted)<span class="sc">$</span>gamma</span></code></pre></div>
 <pre><code>## , , income
 ## 
 ##             left centre
-## young 0.04261083     NA
+## young 0.04261084     NA
 ## old   0.04225896     NA</code></pre>
 <p>Now both <code>centre</code> and <code>right</code> have every entry
 <code>FALSE</code>. In that case the last one is the reference, and
@@ -672,8 +676,8 @@ coefficient is fixed:</p>
 <pre><code>## , , income
 ## 
 ##             left       right
-## young  0.7977980  0.04302521
-## old   -0.7369007 -0.05399733</code></pre>
+## young  0.7977979  0.04302521
+## old   -0.7369006 -0.05399733</code></pre>
 <p>This is the same model as the one with the default mask. Its
 coefficients are differences with <code>centre</code> instead of
 <code>right</code>, and the probabilities do not change:</p>
@@ -683,10 +687,10 @@ coefficients are differences with <code>centre</code> instead of
 <pre><code>## , , income
 ## 
 ##             left      centre
-## young  0.7547729 -0.04302529
-## old   -0.6829035  0.05399740</code></pre>
+## young  0.7547731 -0.04302531
+## old   -0.6829037  0.05399739</code></pre>
 <div class="sourceCode" id="cb36"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb36-1"><a href="#cb36-1" tabindex="-1"></a><span class="fu">max</span>(<span class="fu">abs</span>(new_reference<span class="sc">$</span>prob <span class="sc">-</span> default_reference<span class="sc">$</span>prob))</span></code></pre></div>
-<pre><code>## [1] 7.090868e-08</code></pre>
+<pre><code>## [1] 2.094499e-07</code></pre>
 <p>In a model with both <code>V</code> and <code>T</code>, the reference
 has to be changed in the two masks. The masks should be chosen before
 looking at the estimates, since fixing at zero the coefficients that
@@ -714,7 +718,7 @@ point of the EM:</p>
 <pre><code>## , , 1
 ## 
 ##            [,1]
-## [1,] 0.04193262
+## [1,] 0.04193261
 ## [2,] 0.02630333</code></pre>
 <div class="sourceCode" id="cb40"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb40-1"><a href="#cb40-1" tabindex="-1"></a>se<span class="sc">$</span>p_bar</span></code></pre></div>
 <pre><code>##             [,1]        [,2]
@@ -756,7 +760,7 @@ non-parametric baseline:</p>
 <div class="sourceCode" id="cb45"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb45-1"><a href="#cb45-1" tabindex="-1"></a>pca_improvement <span class="ot">&lt;-</span> (non_parametric_mae <span class="sc">-</span> pca_global_mae) <span class="sc">/</span></span>
 <span id="cb45-2"><a href="#cb45-2" tabindex="-1"></a>    non_parametric_mae <span class="sc">*</span> <span class="dv">100</span></span>
 <span id="cb45-3"><a href="#cb45-3" tabindex="-1"></a>pca_improvement</span></code></pre></div>
-<pre><code>## [1] 56.05188</code></pre>
+<pre><code>## [1] 55.80006</code></pre>
 <p>The resulting value represents the percentage reduction in MAE
 achieved by applying PCA relative to the non-parametric approach.</p>
 </div>

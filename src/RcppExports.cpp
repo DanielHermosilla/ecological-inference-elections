@@ -126,8 +126,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // EMAlgorithmParametricSymmetric
-Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix, Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes, Rcpp::NumericVector theta, Rcpp::IntegerVector maximum_iterations, Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence, Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose, Rcpp::String LP_method, Rcpp::LogicalVector project_every, Rcpp::String em_method, Rcpp::String monte_method, Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter);
-RcppExport SEXP _fastei_EMAlgorithmParametricSymmetric(SEXP candidate_matrixSEXP, SEXP group_matrixSEXP, SEXP attribute_matrixSEXP, SEXP group_attributesSEXP, SEXP thetaSEXP, SEXP maximum_iterationsSEXP, SEXP maximum_secondsSEXP, SEXP log_stopping_thresholdSEXP, SEXP param_thresholdSEXP, SEXP parametric_convergenceSEXP, SEXP maximum_newtonSEXP, SEXP verboseSEXP, SEXP LP_methodSEXP, SEXP project_everySEXP, SEXP em_methodSEXP, SEXP monte_methodSEXP, SEXP monte_errorSEXP, SEXP monte_iterSEXP) {
+Rcpp::List EMAlgorithmParametricSymmetric(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix, Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes, Rcpp::NumericVector theta, Rcpp::NumericVector theta_inv, Rcpp::IntegerVector maximum_iterations, Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence, Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose, Rcpp::String LP_method, Rcpp::LogicalVector project_every, Rcpp::String em_method, Rcpp::String monte_method, Rcpp::NumericVector monte_error, Rcpp::IntegerVector monte_iter);
+RcppExport SEXP _fastei_EMAlgorithmParametricSymmetric(SEXP candidate_matrixSEXP, SEXP group_matrixSEXP, SEXP attribute_matrixSEXP, SEXP group_attributesSEXP, SEXP thetaSEXP, SEXP theta_invSEXP, SEXP maximum_iterationsSEXP, SEXP maximum_secondsSEXP, SEXP log_stopping_thresholdSEXP, SEXP param_thresholdSEXP, SEXP parametric_convergenceSEXP, SEXP maximum_newtonSEXP, SEXP verboseSEXP, SEXP LP_methodSEXP, SEXP project_everySEXP, SEXP em_methodSEXP, SEXP monte_methodSEXP, SEXP monte_errorSEXP, SEXP monte_iterSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -136,6 +136,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type attribute_matrix(attribute_matrixSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type group_attributes(group_attributesSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type theta(thetaSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type theta_inv(theta_invSEXP);
     Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type maximum_iterations(maximum_iterationsSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type maximum_seconds(maximum_secondsSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type log_stopping_threshold(log_stopping_thresholdSEXP);
@@ -149,13 +150,26 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::String >::type monte_method(monte_methodSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type monte_error(monte_errorSEXP);
     Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type monte_iter(monte_iterSEXP);
-    rcpp_result_gen = Rcpp::wrap(EMAlgorithmParametricSymmetric(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, maximum_iterations, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, monte_method, monte_error, monte_iter));
+    rcpp_result_gen = Rcpp::wrap(EMAlgorithmParametricSymmetric(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, theta_inv, maximum_iterations, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, monte_method, monte_error, monte_iter));
+    return rcpp_result_gen;
+END_RCPP
+}
+// initialAlpha
+Rcpp::NumericMatrix initialAlpha(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix, Rcpp::String method);
+RcppExport SEXP _fastei_initialAlpha(SEXP candidate_matrixSEXP, SEXP group_matrixSEXP, SEXP methodSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type candidate_matrix(candidate_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type group_matrix(group_matrixSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type method(methodSEXP);
+    rcpp_result_gen = Rcpp::wrap(initialAlpha(candidate_matrix, group_matrix, method));
     return rcpp_result_gen;
 END_RCPP
 }
 // bootstrapParametricAlg
-Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix, Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes, Rcpp::NumericVector theta, Rcpp::LogicalVector free_theta, Rcpp::IntegerVector maximum_iterations, Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence, Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose, Rcpp::String LP_method, Rcpp::LogicalVector project_every, Rcpp::String em_method, Rcpp::LogicalVector symmetric, Rcpp::String symmetric_weight_method);
-RcppExport SEXP _fastei_bootstrapParametricAlg(SEXP candidate_matrixSEXP, SEXP group_matrixSEXP, SEXP attribute_matrixSEXP, SEXP group_attributesSEXP, SEXP thetaSEXP, SEXP free_thetaSEXP, SEXP maximum_iterationsSEXP, SEXP nbootSEXP, SEXP maximum_secondsSEXP, SEXP log_stopping_thresholdSEXP, SEXP param_thresholdSEXP, SEXP parametric_convergenceSEXP, SEXP maximum_newtonSEXP, SEXP verboseSEXP, SEXP LP_methodSEXP, SEXP project_everySEXP, SEXP em_methodSEXP, SEXP symmetricSEXP, SEXP symmetric_weight_methodSEXP) {
+Rcpp::List bootstrapParametricAlg(Rcpp::NumericMatrix candidate_matrix, Rcpp::NumericMatrix group_matrix, Rcpp::NumericMatrix attribute_matrix, Rcpp::NumericVector group_attributes, Rcpp::NumericVector theta, Rcpp::NumericVector theta_inv, Rcpp::String initial, Rcpp::String initial_inv, Rcpp::LogicalVector free_theta, Rcpp::IntegerVector maximum_iterations, Rcpp::IntegerVector nboot, Rcpp::NumericVector maximum_seconds, Rcpp::NumericVector log_stopping_threshold, Rcpp::NumericVector param_threshold, Rcpp::String parametric_convergence, Rcpp::IntegerVector maximum_newton, Rcpp::LogicalVector verbose, Rcpp::String LP_method, Rcpp::LogicalVector project_every, Rcpp::String em_method, Rcpp::LogicalVector symmetric, Rcpp::String symmetric_weight_method);
+RcppExport SEXP _fastei_bootstrapParametricAlg(SEXP candidate_matrixSEXP, SEXP group_matrixSEXP, SEXP attribute_matrixSEXP, SEXP group_attributesSEXP, SEXP thetaSEXP, SEXP theta_invSEXP, SEXP initialSEXP, SEXP initial_invSEXP, SEXP free_thetaSEXP, SEXP maximum_iterationsSEXP, SEXP nbootSEXP, SEXP maximum_secondsSEXP, SEXP log_stopping_thresholdSEXP, SEXP param_thresholdSEXP, SEXP parametric_convergenceSEXP, SEXP maximum_newtonSEXP, SEXP verboseSEXP, SEXP LP_methodSEXP, SEXP project_everySEXP, SEXP em_methodSEXP, SEXP symmetricSEXP, SEXP symmetric_weight_methodSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -164,6 +178,9 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type attribute_matrix(attribute_matrixSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type group_attributes(group_attributesSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type theta(thetaSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type theta_inv(theta_invSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type initial(initialSEXP);
+    Rcpp::traits::input_parameter< Rcpp::String >::type initial_inv(initial_invSEXP);
     Rcpp::traits::input_parameter< Rcpp::LogicalVector >::type free_theta(free_thetaSEXP);
     Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type maximum_iterations(maximum_iterationsSEXP);
     Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type nboot(nbootSEXP);
@@ -178,7 +195,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::String >::type em_method(em_methodSEXP);
     Rcpp::traits::input_parameter< Rcpp::LogicalVector >::type symmetric(symmetricSEXP);
     Rcpp::traits::input_parameter< Rcpp::String >::type symmetric_weight_method(symmetric_weight_methodSEXP);
-    rcpp_result_gen = Rcpp::wrap(bootstrapParametricAlg(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, free_theta, maximum_iterations, nboot, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, symmetric, symmetric_weight_method));
+    rcpp_result_gen = Rcpp::wrap(bootstrapParametricAlg(candidate_matrix, group_matrix, attribute_matrix, group_attributes, theta, theta_inv, initial, initial_inv, free_theta, maximum_iterations, nboot, maximum_seconds, log_stopping_threshold, param_threshold, parametric_convergence, maximum_newton, verbose, LP_method, project_every, em_method, symmetric, symmetric_weight_method));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -331,8 +348,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_fastei_EMLogLikFromProb", (DL_FUNC) &_fastei_EMLogLikFromProb, 12},
     {"_fastei_bootstrapAlg", (DL_FUNC) &_fastei_bootstrapAlg, 22},
     {"_fastei_EMAlgorithmParametric", (DL_FUNC) &_fastei_EMAlgorithmParametric, 20},
-    {"_fastei_EMAlgorithmParametricSymmetric", (DL_FUNC) &_fastei_EMAlgorithmParametricSymmetric, 18},
-    {"_fastei_bootstrapParametricAlg", (DL_FUNC) &_fastei_bootstrapParametricAlg, 19},
+    {"_fastei_EMAlgorithmParametricSymmetric", (DL_FUNC) &_fastei_EMAlgorithmParametricSymmetric, 19},
+    {"_fastei_initialAlpha", (DL_FUNC) &_fastei_initialAlpha, 3},
+    {"_fastei_bootstrapParametricAlg", (DL_FUNC) &_fastei_bootstrapParametricAlg, 22},
     {"_fastei_EStepParametric", (DL_FUNC) &_fastei_EStepParametric, 10},
     {"_fastei_OakesTermsParametric", (DL_FUNC) &_fastei_OakesTermsParametric, 11},
     {"_fastei_LocalVarianceParametric", (DL_FUNC) &_fastei_LocalVarianceParametric, 12},

@@ -139,6 +139,7 @@ Matrix standardDeviations(Matrix *bootstrapResults, Matrix *sumMatrix, int total
 }
 
 void bootstrapParametric(const Matrix *X, const Matrix *W, const Matrix *V, const Matrix *T, const Matrix *theta,
+                         const Matrix *theta_inv, const char *initial, const char *initial_inv,
                          const int *free_theta, int bootiter, const int maxiter, const double maxtime, const double ll_threshold,
                          const double param_threshold, const char *parametric_convergence, const int maxnewton,
                          const bool verbose, Matrix *sdTheta, Matrix *sdThetaInv, const char *adjust_prob_cond_method,
@@ -228,6 +229,15 @@ sampling:
 
         iterMatParametric(X, W, V, T, &iterX, &iterW, &iterV, iterT_ptr, indices, i * bdim);
 
+        if (strcmp(initial, "custom") != 0)
+            initial_alpha(initial, &iterX, &iterW, theta->rows / (X->cols - 1), thetaR.data);
+        if (symmetric)
+        {
+            thetaInvR = copMatrix(theta_inv);
+            if (strcmp(initial_inv, "custom") != 0)
+                initial_alpha(initial_inv, &iterW, &iterX, theta_inv_size / (W->cols - 1), thetaInvR.data);
+        }
+
         // Declare EM variables, they're not used in this case...
         // It could be useful to yield a mean if the user wants to (logLL mean?)
         double elapsed = 0.0;
@@ -238,7 +248,7 @@ sampling:
         if (use_joint_symmetric)
         {
             finalProb = EM_Algorithm_Symmetric(
-                &iterX, &iterW, &iterV, iterT_ptr, &thetaR, maxiter, maxtime, ll_threshold, param_threshold,
+                &iterX, &iterW, &iterV, iterT_ptr, &thetaR, &thetaInvR, maxiter, maxtime, ll_threshold, param_threshold,
                 parametric_convergence, maxnewton, false, &elapsed, &total_iter, NULL, &log_likelihood, NULL, NULL,
                 adjust_prob_cond_method, adjust_prob_cond_every, q_method, NULL);
         }
@@ -251,7 +261,6 @@ sampling:
 
             if (use_separate_directions)
             {
-                thetaInvR = createMatrix(theta_inv_size, 1);
                 finalProbInv = EM_Algorithm(
                     &iterW, &iterX, &iterV, iterT_ptr, &thetaInvR, NULL, maxiter, maxtime, ll_threshold,
                     param_threshold, parametric_convergence, maxnewton, false, &elapsed, &total_iter, NULL,
@@ -271,6 +280,8 @@ sampling:
                 MATRIX_AT(sumThetaInv, j, 0) += MATRIX_AT(thetaInvR, j, 0);
             resultsThetaInv[i] = thetaInvR;
         }
+        else if (symmetric)
+            freeMatrix(&thetaInvR);
 
         // ---- Release loop allocated variables ---- //
         if (finalProb != NULL)

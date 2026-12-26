@@ -62,7 +62,9 @@ test_that("a strict param_threshold reaches the fixed point of the EM", {
     fit <- strict()
     again <- strict(fit)
     expect_equal(fit$status, 0L)
-    expect_lt(max(abs(c(again$alpha - fit$alpha, again$beta - fit$beta))), 1e-6)
+    # The log-likelihood stops increasing at this precision of the coefficients
+    expect_lt(max(abs(c(again$alpha - fit$alpha, again$beta - fit$beta))), 1e-5)
+    expect_equal(again$prob, fit$prob, tolerance = 1e-7)
 })
 
 test_that("the parametric EM reports why it stopped", {
