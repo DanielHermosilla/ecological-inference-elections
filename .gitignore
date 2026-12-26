@@ -21,6 +21,10 @@
 !NAMESPACE
 !data/
 !data/*
+!data-raw/
+!data-raw/*
+!cran-comments.md
+!.Rbuildignore
 !vignettes/
 !vignettes/*
 !vignettes/img/*

@@ -1,0 +1,72 @@
+---
+title: "Data with known cross counts: the American Community Survey"
+author: "Charles Thraves, Pablo Ubilla, Daniel Hermosilla"
+date: "`r Sys.Date()`"
+
+vignette: >
+  %\VignetteIndexEntry{Data with known cross counts: the American Community Survey}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+
+output:
+  rmarkdown::html_vignette:
+    toc: false
+    number_sections: false
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "##")
+options(digits = 4)
+library(fastei)
+```
+
+In most ecological inference problems the cross counts between the groups and the outcome are unknown, so the error of an estimate cannot be computed. The package includes data from the 2020--2024 American Community Survey (ACS) where they are known. The units are the 2462 Public Use Microdata Areas (PUMAs) of the United States, and the counts come from 12,371,774 persons.
+
+## Choosing the variables
+
+There are 40 variables, listed in `pums_variables`. Any of them can define the groups, the outcome or a covariate:
+
+```{r}
+pums_variables[1:8, c("variable", "description", "family", "type")]
+```
+
+The variables of a family nearly determine one another, such as citizenship and place of birth. The groups and the outcome must be of different families.
+
+## Building an instance
+
+`get_eim_pums()` returns an `eim` object. In this example, the groups are the levels of education, the outcome is the health insurance, and there are two covariates: the mean age and the share of women of each PUMA of California.
+
+```{r}
+pums <- get_eim_pums(
+    group = "education", outcome = "health_insurance",
+    covariates = list("age", sex = "female"),
+    state = "CA", standardize = TRUE
+)
+head(pums$V, 3)
+```
+
+A continuous covariate is the mean of the PUMA (the logarithm of the mean for the incomes). A categorical one is the share of the chosen categories, and without choosing any, as in `"race"`, there is a column for each category except the first one.
+
+The object also has the true cross counts in `pums$outcome`, which `run_em()` does not use. They are the ones that the estimate should recover:
+
+```{r}
+fit <- run_em(pums, method = "mvn_pdf")
+
+true_counts <- apply(pums$outcome, c(1, 2), sum)
+true_counts / rowSums(true_counts)
+
+voters <- aperm(array(pums$W, c(dim(pums$W), ncol(pums$X))), c(2, 3, 1))
+estimated <- fit$cond_prob * voters
+estimated_counts <- apply(estimated, c(1, 2), sum)
+estimated_counts / rowSums(estimated_counts)
+```
+
+The error is the percentage of persons in a wrong cell, over all the PUMAs:
+
+```{r}
+100 * sum(abs(estimated - pums$outcome)) / (2 * sum(pums$W))
+```
+
+## Source
+
+U.S. Census Bureau, [American Community Survey 2020--2024 5-year Public Use Microdata Sample](https://www2.census.gov/programs-surveys/acs/data/pums/2024/5-Year/). The data includes the persons aged 17 or older who live in households, without weights. The script that builds it is in the folder `data-raw` of the [repository](https://github.com/DanielHermosilla/ecological-inference-elections).
