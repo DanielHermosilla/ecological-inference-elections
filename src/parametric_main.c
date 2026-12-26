@@ -26,6 +26,7 @@ SOFTWARE.
 #include "KL.h"
 #include "LP.h"
 #include "globals.h"
+#include "multinomial.h"
 #include "multivariate-cdf.h"
 #include "multivariate-pdf.h"
 #include "utils_matrix.h"
@@ -110,7 +111,6 @@ void init_EMBuffers(EMBuffers *buf, int B, int G, int C, const Matrix *V, const 
         buf->prob[b] = createMatrix(G, C);
         buf->q_bgc[b] = createMatrix(G, C);
     }
-    buf->S_bc = createMatrix(B, C);
 
     // Gradient, Hessian and Newton step
     buf->H = createMatrix(buf->D, buf->D);
@@ -118,6 +118,7 @@ void init_EMBuffers(EMBuffers *buf, int B, int G, int C, const Matrix *V, const 
     buf->vvec = (double *)Calloc(buf->D, double);
 
     // Scratch
+    buf->wp = (double *)Calloc(C, double);
     buf->v_beta = (double *)Calloc(C - 1, double);
     buf->eta = (double *)Calloc(C - 1, double);
     buf->m_index = (int *)Calloc(buf->nnz, int);
@@ -135,11 +136,11 @@ void free_EMBuffers(EMBuffers *buf)
     if (buf->prob != NULL)
         Free(buf->prob);
     Free(buf->q_bgc);
-    freeMatrix(&buf->S_bc);
     freeMatrix(&buf->H);
     Free(buf->theta);
     Free(buf->gvec);
     Free(buf->vvec);
+    Free(buf->wp);
     Free(buf->v_beta);
     Free(buf->eta);
     Free(buf->m_index);
@@ -582,34 +583,11 @@ static void E_step_mvn(Matrix *X, Matrix *W, EMBuffers *buf, bool use_cdf, QMeth
         Free(cdf_seeds);
 }
 
-// MULT approximation (eq. q_mult) for unit b; the factor I_b - 1 of r_bgc cancels in the ratio
+// MULT approximation (eq. q_mult) for unit b
 static void E_step_mult_unit(const Matrix *X, const Matrix *W, EMBuffers *buf, int b)
 {
-    const int G = buf->G;
-    const int C = buf->C;
-
-    for (int c = 0; c < C; ++c)
-    {
-        double acc = 0.0;
-        for (int g = 0; g < G; ++g)
-            acc += MATRIX_AT_PTR(W, b, g) * MATRIX_AT(buf->prob[b], g, c);
-        MATRIX_AT(buf->S_bc, b, c) = acc;
-    }
-
-    for (int g = 0; g < G; ++g)
-    {
-        double denom = 0.0;
-        for (int c = 0; c < C; ++c)
-        {
-            double n = MATRIX_AT(buf->prob[b], g, c) * MATRIX_AT_PTR(X, b, c);
-            double d = MATRIX_AT(buf->S_bc, b, c) - MATRIX_AT(buf->prob[b], g, c);
-            double v = n / d;
-            MATRIX_AT(buf->q_bgc[b], g, c) = v;
-            denom += v;
-        }
-        for (int c = 0; c < C; ++c)
-            MATRIX_AT(buf->q_bgc[b], g, c) /= denom;
-    }
+    computeQMultinomialBallot(&MATRIX_AT_PTR(W, b, 0), W->rows, &MATRIX_AT_PTR(X, b, 0), X->rows, buf->prob[b].data,
+                              buf->G, buf->C, buf->wp, buf->q_bgc[b].data);
 }
 
 // E-step of a single unit, with its p_bgc already computed. `params` and `cdf_seeds` are only read by the MVN methods.

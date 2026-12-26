@@ -9,12 +9,14 @@
 !.github/**
 !.gitignore
 !README.md
+!CONTRIBUTING.md
 !src/
 !src/*
 !R/
 !R/*
 !man/
 !man/*
+!man/figures/*
 !LICENSE
 !LICENSE.md
 !DESCRIPTION

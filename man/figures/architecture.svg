@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" font-family="Helvetica, Arial, sans-serif" font-size="13" role="img" aria-labelledby="title desc">
+  <title id="title">Structure of the fastei code</title>
+  <desc id="desc">The R functions build an eim object and call run_em, which goes through wrapper.cpp to the EM algorithm in C. The EM repeats the E-step and the M-step, and at the end it adjusts q and runs a last M-step.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#57606a"/>
+    </marker>
+    <style>
+      .box { fill: #ffffff; stroke: #8c959f; }
+      .name { font-weight: bold; fill: #1f2328; text-anchor: middle; }
+      .code { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #57606a; text-anchor: middle; }
+      .layer { font-weight: bold; fill: #1f2328; }
+      .flow { stroke: #57606a; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="760" height="500" rx="8" fill="#ffffff"/>
+
+  <!-- R -->
+  <rect x="15" y="15" width="730" height="150" rx="8" fill="#ddf4ff"/>
+  <text class="layer" x="30" y="38">R/</text>
+
+  <rect class="box" x="30" y="52" width="165" height="95" rx="6"/>
+  <text class="name" x="112" y="74">Data</text>
+  <text class="code" x="112" y="95">get_eim_chile()</text>
+  <text class="code" x="112" y="112">get_eim_pums()</text>
+  <text class="code" x="112" y="129">simulate_election()</text>
+
+  <rect class="box" x="235" y="52" width="110" height="95" rx="6"/>
+  <text class="name" x="290" y="74">Object</text>
+  <text class="code" x="290" y="95">eim()</text>
+  <text class="code" x="290" y="112">X, W, V, T</text>
+
+  <rect class="box" x="385" y="52" width="130" height="95" rx="6"/>
+  <text class="name" x="450" y="74">Estimation</text>
+  <text class="code" x="450" y="95">run_em()</text>
+
+  <rect class="box" x="555" y="52" width="175" height="95" rx="6"/>
+  <text class="name" x="642" y="74">Inference</text>
+  <text class="code" x="642" y="95">bootstrap()</text>
+  <text class="code" x="642" y="112">standard_errors()</text>
+  <text class="code" x="642" y="129">covariate_impact()</text>
+
+  <path class="flow" d="M195 99 H233"/>
+  <path class="flow" d="M345 99 H383"/>
+  <path class="flow" d="M515 99 H553"/>
+
+  <!-- Rcpp -->
+  <path class="flow" d="M450 147 V193"/>
+  <path class="flow" d="M642 147 V193"/>
+  <rect x="15" y="195" width="730" height="40" rx="8" fill="#fff8c5"/>
+  <text class="layer" x="30" y="220">src/wrapper.cpp</text>
+  <text class="code" x="450" y="219">R matrices to C structs, and back</text>
+
+  <!-- C -->
+  <path class="flow" d="M380 235 V263"/>
+  <rect x="15" y="265" width="730" height="220" rx="8" fill="#dafbe1"/>
+  <text class="layer" x="30" y="288">src/*.c</text>
+
+  <rect class="box" x="30" y="302" width="335" height="50" rx="6"/>
+  <text class="name" x="197" y="323">EM without covariates</text>
+  <text class="code" x="197" y="341">main.c</text>
+  <rect class="box" x="395" y="302" width="335" height="50" rx="6"/>
+  <text class="name" x="562" y="323">EM with covariates</text>
+  <text class="code" x="562" y="341">parametric_main.c</text>
+
+  <path class="flow" d="M197 352 V378"/>
+  <path class="flow" d="M562 352 V378"/>
+
+  <rect x="30" y="380" width="700" height="90" rx="6" fill="none" stroke="#8c959f" stroke-dasharray="5 4"/>
+  <rect class="box" x="45" y="392" width="180" height="48" rx="6"/>
+  <text class="name" x="135" y="412">E-step: compute q</text>
+  <text class="code" x="135" y="430">one file per method</text>
+  <rect class="box" x="265" y="392" width="180" height="48" rx="6"/>
+  <text class="name" x="355" y="412">M-step: update p</text>
+  <text class="code" x="355" y="430">in each EM file</text>
+  <rect class="box" x="535" y="392" width="180" height="48" rx="6"/>
+  <text class="name" x="625" y="412">Adjust q to the votes</text>
+  <text class="code" x="625" y="430">LP.c, KL.c</text>
+  <path class="flow" d="M225 416 H263"/>
+  <path class="flow" d="M355 440 V455 H135 V442"/>
+  <text class="code" x="245" y="451">repeat</text>
+  <path class="flow" d="M445 416 H533"/>
+  <text class="code" x="489" y="409">at the end</text>
+  <text class="code" x="625" y="459">then a last M-step</text>
+</svg>

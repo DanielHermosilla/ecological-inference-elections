@@ -23,11 +23,11 @@ SOFTWARE.
 #include "multinomial.h"
 #include "globals.h"
 #include <R.h>
-#include <R_ext/BLAS.h>
 #include <R_ext/Memory.h>
-#include <R_ext/RS.h> /* for R_Calloc/R_Free, F77_CALL */
+#include <R_ext/RS.h> /* for R_Calloc/R_Free */
 #include <Rinternals.h>
 #include <Rmath.h>
+#include <math.h>
 #include <stdint.h>
 
 #ifndef Calloc
@@ -38,29 +38,51 @@ SOFTWARE.
 #define Free(p) R_chk_free((void *)(p))
 #endif
 
-#ifndef BLAS_INT
-#define BLAS_INT int
-#endif
-
 double *logGammaArr2 = NULL;
 
 /**
- * @brief Computes the value of `r` without the denominator.
+ * @brief Computes the conditional probability of a single ballot box with the Multinomial approach.
  *
- * Given that the probabilities cancel the denominator, it just computes the numerator of the `r` definition.
+ * It is the E-step of `mult` for the models with and without covariates. The factor I_b - 1 of the denominator of `r`
+ * cancels in the ratio, so it is not computed.
  *
- * @param[in] *probabilities Matrix of dimension (gxc) with the probabilities of each group and candidate.
- * @param[in] *mult Matrix of dimension (bxc) with the matricial multiplication of w * p.
- * @param[in] b The index `b`
- * @param[in] c The index `c`
- * @param[in] g The index `g`
- *
- * @return: The value for `r` at the position given.
+ * @param[in] *w Voters of each group in the ballot box, separated by `w_stride` positions.
+ * @param[in] *x Votes of each candidate in the ballot box, separated by `x_stride` positions.
+ * @param[in] *p Probabilities of the ballot box, (g x c) stored by columns.
+ * @param[in] G Number of groups.
+ * @param[in] C Number of candidates.
+ * @param[out] *wp Array of length c with sum_g w_bg p_gc.
+ * @param[out] *q Conditional probabilities, (g x c) stored by columns. They are zero when they are not defined, e.g.,
+ * in a ballot box without votes.
  */
-double computeR(Matrix const *probabilities, Matrix const *mult, int const b, int const c, int const g)
+void computeQMultinomialBallot(const double *w, int w_stride, const double *x, int x_stride, const double *p, int G,
+                               int C, double *wp, double *q)
 {
+    for (int c = 0; c < C; c++)
+    {
+        double sum = 0.0;
+        for (int g = 0; g < G; g++)
+            sum += w[g * w_stride] * p[c * G + g];
+        wp[c] = sum;
+    }
 
-    return MATRIX_AT_PTR(mult, b, c) - MATRIX_AT_PTR(probabilities, g, c);
+    for (int g = 0; g < G; g++)
+    { // --- For each group given a ballot box
+        double total = 0.0;
+        for (int c = 0; c < C; c++)
+        { // ---- Compute x*p*r^{-1} ---- //
+            const double p_gc = p[c * G + g];
+            const double r = wp[c] - p_gc;
+            const double value = r != 0 ? p_gc * x[c * x_stride] / r : 0;
+            q[c * G + g] = value;
+            total += value;
+        }
+        for (int c = 0; c < C; c++)
+        { // ---- Normalize over the candidates ---- //
+            const double result = q[c * G + g] / total;
+            q[c * G + g] = isfinite(result) ? result : 0;
+        }
+    }
 }
 
 /*
@@ -102,98 +124,40 @@ void precomputeLogGammas(EMContext *ctx)
  */
 void computeQMultinomial(EMContext *ctx, QMethodInput params, double *ll)
 {
-
     *ll = 0;
-    Matrix *X = &ctx->X;
-    Matrix *W = &ctx->W;
-    IntMatrix *intX = &ctx->intX;
-    IntMatrix *intW = &ctx->intW;
-    Matrix *probabilities = &ctx->probabilities;
-    double *q = ctx->q;
-    bool compute_ll = params.computeLL;
-    // -- Summatory calculation for g --
-    // This is a simple matrix calculation, to be computed once.
-    Matrix WP = createMatrix((int)TOTAL_BALLOTS, (int)TOTAL_CANDIDATES);
+    const int B = (int)TOTAL_BALLOTS;
+    const int G = (int)TOTAL_GROUPS;
+    const int C = (int)TOTAL_CANDIDATES;
+    double *x = (double *)Calloc(C, double);
+    double *wp = (double *)Calloc(C, double);
 
-    double alpha = 1.0;
-    double beta = 0.0;
-    BLAS_INT m = (BLAS_INT)TOTAL_BALLOTS;
-    BLAS_INT k = (BLAS_INT)TOTAL_GROUPS;
-    BLAS_INT n = (BLAS_INT)TOTAL_CANDIDATES;
-    char noTranspose = 'N';
-
-    // WP = alpha * W * probabilities + beta * WP
-    F77_CALL(dgemm)
-    (&noTranspose, &noTranspose,    // transA = 'N', transB = 'N'
-     &m, &n, &k,                    // M, N, K
-     &alpha, ctx->W.data, &m,       // A, LDA = m
-     ctx->probabilities.data, &k,   // B, LDB = k
-     &beta, WP.data, &m FCONE FCONE // C, LDC = m
-                                    // string lengths for 'N', 'N'
-    );
-
-    // ---- Do not parallelize ----
-    // double totalWP[TOTAL_BALLOTS];
-    double *totalWP = (double *)Calloc(TOTAL_BALLOTS, double);
-
-    for (int b = 0; b < (int)TOTAL_BALLOTS; b++)
-    {
-        totalWP[b] = 0;
-        for (int c = 0; c < (int)TOTAL_CANDIDATES; c++)
-            // Because it cannot be initialized
-            totalWP[b] += MATRIX_AT(WP, b, c);
-    }
-
-    for (int b = 0; b < (int)TOTAL_BALLOTS; b++)
+    for (int b = 0; b < B; b++)
     { // --- For each ballot box
-        for (int g = 0; g < (int)TOTAL_GROUPS; g++)
-        { // --- For each group given a ballot box
-            // ---- Create temporal variables ----
-            double tempSum = 0.0;
-            // double finalNumerator[TOTAL_CANDIDATES];
-            double *finalNumerator = (double *)Calloc(TOTAL_CANDIDATES, double);
+        for (int c = 0; c < C; c++)
+            x[c] = MATRIX_AT(ctx->intX, c, b);
 
-            for (int c = 0; c < (int)TOTAL_CANDIDATES; c++)
-            { // --- For each candidate given a group and a ballot box
+        computeQMultinomialBallot(&MATRIX_AT(ctx->W, b, 0), B, x, 1, ctx->probabilities.data, G, C, wp,
+                                  &Q_3D(ctx->q, b, 0, 0, G, C));
 
-                // ---- Compute x*p*r^{-1} ---- //
-                double numerator = MATRIX_AT_PTR(probabilities, g, c) * MATRIX_AT_PTR(intX, c, b);
-                double denominator = computeR(probabilities, &WP, b, c, g);
+        if (!params.computeLL)
+            continue;
 
-                finalNumerator[c] = denominator != 0 ? numerator / denominator : 0;
-
-                // ---- Store the value for reusing it later ----
-                tempSum += finalNumerator[c];
-                // ---...--- //
-                // Add the log-likelihood
-                if (compute_ll && g == 0)
-                {
-                    int x = MATRIX_AT_PTR(intX, c, b);
-                    if (x > 0 && (MATRIX_AT(WP, b, c) == 0 || totalWP[b] == 0))
-                    {
-                        *ll = -INFINITY;
-                    }
-                    else if (MATRIX_AT(WP, b, c) != 0 && totalWP[b] != 0)
-                    {
-                        *ll += x * log(MATRIX_AT(WP, b, c) / totalWP[b]) - ctx->logGamma[x];
-                    }
-                }
-            }
-
-            for (int c = 0; c < (int)TOTAL_CANDIDATES; c++)
-            { // ---- For each candidate given a group and a ballot box
-              // ---- Store the value ----
-                double result = finalNumerator[c] / tempSum;
-                Q_3D(q, b, g, c, TOTAL_GROUPS, TOTAL_CANDIDATES) =
-                    !isnan(result) && !isinf(result) ? finalNumerator[c] / tempSum : 0;
-            }
-            free(finalNumerator);
+        // ---- Add the log-likelihood ---- //
+        double total = 0.0;
+        for (int c = 0; c < C; c++)
+            total += wp[c];
+        for (int c = 0; c < C; c++)
+        {
+            const int x_bc = MATRIX_AT(ctx->intX, c, b);
+            if (x_bc > 0 && (wp[c] == 0 || total == 0))
+                *ll = -INFINITY;
+            else if (wp[c] != 0 && total != 0)
+                *ll += x_bc * log(wp[c] / total) - ctx->logGamma[x_bc];
         }
-        *ll += compute_ll ? ctx->logGamma[ctx->ballots_votes[b]] : 0;
+        *ll += ctx->logGamma[ctx->ballots_votes[b]];
     }
-    free(totalWP);
-    // *ll -= TOTAL_BALLOTS * TOTAL_CANDIDATES * log(totalWP);
-    freeMatrix(&WP);
+    Free(x);
+    Free(wp);
 }
 
 double computeLogLikMultinomial(EMContext *ctx, QMethodInput params)

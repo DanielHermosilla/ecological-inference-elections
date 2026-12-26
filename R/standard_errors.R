@@ -268,7 +268,7 @@
 #'     num_ballots = 60, num_candidates = 3, num_groups = 2,
 #'     num_covariates = 1, seed = 1
 #' )
-#' fit <- run_em(sim, method = "mult", param_threshold = 1e-6)
+#' fit <- run_em(sim)
 #' se <- standard_errors(fit)
 #' se$alpha
 #' se$p_bar

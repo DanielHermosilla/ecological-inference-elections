@@ -25,6 +25,9 @@ extern "C"
      *
     */
     void computeQMultinomial(EMContext *ctx, QMethodInput params, double *ll);
+    // E-step of a single ballot box, shared with the model with covariates
+    void computeQMultinomialBallot(const double *w, int w_stride, const double *x, int x_stride, const double *p, int G,
+                                   int C, double *wp, double *q);
     double computeLogLikMultinomial(EMContext *ctx, QMethodInput params);
 
     void precomputeLogGammas(EMContext *ctx);

@@ -63,9 +63,8 @@ pums <- get_eim_pums(
 )
 fit <- run_em(pums, method = "mvn_pdf")
 
-# Percentage of persons in a wrong cell: estimated against true cross counts
-estimated <- fit$cond_prob * aperm(array(fit$W, c(dim(fit$W), ncol(fit$X))), c(2, 3, 1))
-100 * sum(abs(estimated - fit$outcome)) / (2 * sum(fit$W))
+# Obtain the EI_z: percentage of persons in a wrong cell
+100 * sum(abs(fit$expected_outcome - fit$outcome)) / (2 * sum(fit$W))
 
 }
 \references{

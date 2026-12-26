@@ -9,13 +9,19 @@
 Package that implements the methods of \href{https://link.springer.com/article/10.1007/s11222-026-10946-1}{Ubilla Pavez, P., Hermosilla, D. and Thraves, C. (2026): \emph{"An accurate, fast, and scalable ecological inference algorithm for the R×C case"}. Statistics and Computing, 36, Article 195.}
 }
 \details{
-Includes a method (\link{run_em}) to solve the R\eqn{\times}C ecological inference problem using the EM algorithm with different approximation methods for the E-step. Covariates are supported but not required. Standard errors of the estimated probabilities can be computed via bootstrapping (\link{bootstrap}) and, for the model with covariates, from Oakes' identity (\link{standard_errors}).
+Includes a method (\link{run_em}) to solve the R\eqn{\times}C ecological inference problem using the EM algorithm with different approximation methods for the E-step. It supports two models:
+\itemize{
+\item \strong{Non-parametric}: Estimates a single probability matrix, common to all the ballot boxes. It only requires the votes of each candidate (\code{X}) and the voters of each group (\code{W}).
+\item \strong{Parametric}: Estimates a probability matrix for each ballot box, which depends on covariates through a multinomial logit. The covariates can describe the ballot box, with an effect that is common to all groups (\code{V}), or each group within the ballot box, with a different effect for each group (\code{T}). It is used when \code{V} or \code{T} is provided.
+}
 
-It also provides a function that generates synthetic election data (\link{simulate_election}) and a function that imports real election data (\link{chile_election_2021}) from the Chilean first-round presidential election of 2021. For problems where the true cross counts are known, \link{get_eim_pums} builds instances with covariates from the American Community Survey.
+The standard deviation of the estimated probabilities can be computed using bootstrapping (\link{bootstrap}). For the parametric model, \link{standard_errors} computes the standard errors from Oakes' identity, without bootstrapping, \link{linear_hypothesis} tests hypotheses on the coefficients, and \link{covariate_impact} measures the effect of a covariate on the probabilities.
+
+It also provides a function that generates synthetic election data (\link{simulate_election}) and a function that imports real election data (\link{get_eim_chile}) from the Chilean first-round presidential election of 2021. For problems where the true cross counts are known, \link{get_eim_pums} builds instances with covariates from the American Community Survey.
 
 The setting in which the documentation presents the Ecological Inference problem is an election context where for a set of ballot-boxes we observe (i) the votes obtained by each candidate and (ii) the number of voters of each demographic group (for example, these can be defined by age ranges or sex). See \href{https://link.springer.com/article/10.1007/s11222-026-10946-1}{Ubilla Pavez, P., Hermosilla, D. and Thraves, C. (2026): \emph{"An accurate, fast, and scalable ecological inference algorithm for the R×C case"}. Statistics and Computing, 36, Article 195.}
 
-The methods to compute the conditional probabilities of the E-Step included in this package are the following:
+The methods to compute the conditional probabilities of the E-Step included in this package are the following. All of them are available for both models, except \code{mcmc}, which is only for the non-parametric one:
 \itemize{
 \item \strong{Markov Chain Monte Carlo} \code{(mcmc)}: Performs MCMC to sample vote outcomes for each ballot-box consistent with the observed data. This sample is used to estimate the conditional probability of the \emph{E}-Step.
 \item \strong{Multivariate Normal PDF} \code{(mvn_pdf)}: Uses the PDF of a Multivariate Normal to approximate the conditional probability.
@@ -31,7 +37,7 @@ The documentation uses the following notation:
 \item \code{b}: number of ballot-boxes.
 \item \code{g}: number of demographic groups.
 \item \code{c}: number of candidates.
-\item \code{a}: number of aggregated macro-groups.
+\item \code{a}: number of aggregated macro-groups, or number of covariates in the parametric model.
 }
 
 To learn more about \code{fastei}, please consult the available vignettes:

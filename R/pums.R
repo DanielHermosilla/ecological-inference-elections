@@ -53,15 +53,15 @@
 #' )
 #' fit <- run_em(pums, method = "mvn_pdf")
 #'
-#' # Percentage of persons in a wrong cell: estimated against true cross counts
-#' estimated <- fit$cond_prob * aperm(array(fit$W, c(dim(fit$W), ncol(fit$X))), c(2, 3, 1))
-#' 100 * sum(abs(estimated - fit$outcome)) / (2 * sum(fit$W))
+#' # Obtain the EI_z: percentage of persons in a wrong cell
+#' 100 * sum(abs(fit$expected_outcome - fit$outcome)) / (2 * sum(fit$W))
 #'
 #' @export
 get_eim_pums <- function(group, outcome, covariates = NULL, state = NULL, standardize = FALSE) {
     counts <- fastei::pums_2024
     variables <- fastei::pums_variables
 
+    # ---- Validation ---- #
     for (x in list(group, outcome)) {
         if (!is.character(x) || length(x) != 1L || is.na(x)) {
             stop("get_eim_pums: 'group' and 'outcome' must be the name of a variable. See pums_variables.")
@@ -76,6 +76,7 @@ get_eim_pums <- function(group, outcome, covariates = NULL, state = NULL, standa
         )
     }
 
+    # PUMAs of the chosen states, or all of them
     keep <- rep(TRUE, nrow(counts))
     if (!is.null(state)) {
         unknown <- setdiff(state, counts$state)
@@ -85,16 +86,19 @@ get_eim_pums <- function(group, outcome, covariates = NULL, state = NULL, standa
         keep <- counts$state %in% state
     }
 
+    # ---- Instance ---- #
     cross <- .pums_cross(group, outcome, .pums_crosses, counts, variables)[keep, , , drop = FALSE]
     V <- .pums_covariates(covariates, counts[keep, ], variables)
     if (standardize && !is.null(V)) {
         V <- scale(V)
+        # scale() stores the means and the standard deviations as attributes, which are not needed
         attr(V, "scaled:center") <- attr(V, "scaled:scale") <- NULL
         if (anyNA(V)) {
             stop("get_eim_pums: a constant covariate cannot be standardized.")
         }
     }
 
+    # X and W are the margins of the true cross counts (b x g x c), which are returned as (g x c x b)
     result <- eim(X = .drop_group(cross, 2L), W = .drop_group(cross, 3L), V = V)
     result$outcome <- aperm(cross, c(2, 3, 1))
     result
@@ -124,28 +128,48 @@ get_eim_pums <- function(group, outcome, covariates = NULL, state = NULL, standa
 #' `crosses$combine` write each category as a sum or difference of the stored ones and of the total of persons. Hence, the
 #' cross count of two categories is the same combination of the stored cross counts.
 #'
+#' For example, only the category male of `sex` is stored, since female = persons - male. Then, for any category c of the
+#' outcome, n(female, c) = n(persons, c) - n(male, c), where n(persons, c) is a margin.
+#'
+#' The elements of `crosses` are:
+#' - `variable`, `category`: the variable and the name of each category, one per row of `combine`.
+#' - `combine`: matrix with -1, 0 or 1. Its columns are the total of persons and the stored categories.
+#' - `first`, `second`: the two columns of `combine` that each stored cross count refers to, with first < second.
+#' - `low`, `high`: the stored cross counts, with a PUMA per row and a cross count per column. Each count is smaller than
+#'   65536 and it is split in two bytes, so that count = low + 256 * high.
+#'
 #' @noRd
 .pums_cross <- function(group, outcome, crosses, counts, variables) {
     combine <- crosses$combine
+    # Rows of `combine` with the categories of the groups, `rows[[1]]`, and of the outcome, `rows[[2]]`
     rows <- list(which(crosses$variable == group), which(crosses$variable == outcome))
     result <- array(0L, c(nrow(counts), lengths(rows)), dimnames = list(
         counts$puma, crosses$category[rows[[1]]], crosses$category[rows[[2]]]
     ))
 
-    # Persons with the stored categories `k` and `l`, where the first one is everyone
+    # Persons of each PUMA in both `k` and `l`, which are columns of `combine`. The first column is everyone, so a cross
+    # with it is just the margin of the other category.
     stored <- function(k, l) {
         if (k == 1L || l == 1L) {
             return(.pums_margin(colnames(combine)[max(k, l)], counts, variables))
         }
+        # Each pair is stored once, with the smallest index first
         column <- which(crosses$first == min(k, l) & crosses$second == max(k, l))
         as.integer(crosses$low[, column]) + 256L * as.integer(crosses$high[, column])
     }
+
+    # Columns of `combine` that at least one category of the groups, `used[[1]]`, or of the outcome, `used[[2]]`, needs
     used <- lapply(rows, function(r) which(colSums(combine[r, , drop = FALSE] != 0L) > 0L))
+
+    # If group g = sum_k a_gk (stored k) and category c = sum_l a_cl (stored l), then
+    #   n(g, c) = sum_k sum_l a_gk a_cl n(k, l).
+    # The outer loops read each n(k, l) once, and the inner ones add it to every cell (g, c) where it appears.
     for (k in used[[1]]) {
         for (l in used[[2]]) {
             persons <- stored(k, l)
             for (g in seq_along(rows[[1]])) {
                 for (c in seq_along(rows[[2]])) {
+                    # a_gk * a_cl: 1 adds the count, -1 subtracts it and 0 means that this cell does not use it
                     sign <- combine[rows[[1]][g], k] * combine[rows[[2]][c], l]
                     if (sign != 0L) result[, g, c] <- result[, g, c] + sign * persons
                 }
@@ -162,7 +186,8 @@ get_eim_pums <- function(group, outcome, covariates = NULL, state = NULL, standa
     if (label %in% names(counts)) {
         return(counts[[label]])
     }
-    # A merged category is the sum of the original ones
+    # `counts` only has the original categories. A merged one, such as "military_service_veteran_or_active", is the sum of
+    # the original categories that have it as their name in `cross_categories`. The loop looks for its variable.
     for (v in seq_len(nrow(variables))) {
         original <- variables$categories[[v]][paste0(variables$variable[v], "_", variables$cross_categories[[v]]) == label]
         if (length(original) > 0L) {
@@ -179,8 +204,12 @@ get_eim_pums <- function(group, outcome, covariates = NULL, state = NULL, standa
     if (length(covariates) == 0L) {
         return(NULL)
     }
+    # An element with a name, such as sex = "female", is a variable with some of its categories. Without a name, such as
+    # "age", the element is the variable itself.
     labels <- names(covariates)
     if (is.null(labels)) labels <- rep("", length(covariates))
+
+    # Each element of the list gives one or more columns of V
     columns <- lapply(seq_along(covariates), function(i) {
         value <- covariates[[i]]
         named <- labels[i] != ""
@@ -196,6 +225,7 @@ get_eim_pums <- function(group, outcome, covariates = NULL, state = NULL, standa
         v <- match(name, variables$variable)
         categories <- variables$categories[[v]]
 
+        # Continuous: the mean of the PUMA, in logarithm for the incomes
         if (variables$type[v] == "continuous") {
             if (named) {
                 stop("get_eim_pums: '", name, "' is continuous and has no categories as a covariate.", call. = FALSE)
@@ -204,6 +234,8 @@ get_eim_pums <- function(group, outcome, covariates = NULL, state = NULL, standa
             is_income <- grepl("_income$", name)
             return(stats::setNames(data.frame(if (is_income) log(mean) else mean), paste0(if (is_income) "log_", name)))
         }
+
+        # Categorical: the share of the persons of the PUMA in some categories
         unknown <- if (named) setdiff(value, categories)
         if (length(unknown) > 0L) {
             stop(
@@ -212,6 +244,8 @@ get_eim_pums <- function(group, outcome, covariates = NULL, state = NULL, standa
                 call. = FALSE
             )
         }
+        # Each element of `chosen` is a column of V. The categories given by the user are added up in a single column. By
+        # default, there is one per category except the first, since all the shares add up to one.
         chosen <- if (named) list(unique(value)) else as.list(categories[-1L])
         shares <- lapply(chosen, function(x) rowSums(counts[paste0(name, "_", x)]) / counts$persons)
         names(shares) <- vapply(chosen, function(x) paste0(name, "_", paste(x, collapse = "_or_")), character(1))

@@ -37,11 +37,11 @@ extern "C"
 
         double *theta;   // length D
         Matrix *prob;    // length B, each G x C
-        Matrix S_bc;     // B x C
         Matrix *q_bgc;   // length B, each G x C
         Matrix H;        // D x D, minus the Hessian of the objective
         double *gvec;    // length D, gradient
         double *vvec;    // length D, Newton step
+        double *wp;      // length C, sum_g w_bg p_bgc
         double *v_beta;  // length C-1, sum_a beta_ca v_ba
         double *eta;     // length C-1, logits
         int *m_index;    // length nnz, positions of the non-zero entries of m_bg
